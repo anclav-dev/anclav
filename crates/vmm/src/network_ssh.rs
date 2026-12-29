@@ -50,6 +50,7 @@ pub(crate) fn ssh_exit(ssh: &SshExit, run_dir: &Path, link: bool) -> Result<ancl
     let pid_file = run_dir.join(anclav_net::SSH_EXIT_PID_FILE);
     anclav_net::reap_orphan_ssh_tunnel(&pid_file);
     let cfg = anclav_net::SshTunnelConfig {
+        jump: ssh.jump.clone(),
         host: ssh.host.clone(),
         port: ssh.port,
         user: ssh.user.clone(),
@@ -76,7 +77,7 @@ pub(crate) fn ssh_exit(ssh: &SshExit, run_dir: &Path, link: bool) -> Result<ancl
     // The server's own addresses, as `ssh` found them: never a guest's
     // destination. Behind its link the link resolves its name: nothing is
     // asked of this computer's resolver here.
-    let server = if link {
+    let server = if link || ssh.jump.is_some() {
         Vec::new()
     } else {
         (ssh.host.as_str(), ssh.port)

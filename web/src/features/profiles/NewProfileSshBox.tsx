@@ -3,24 +3,19 @@
    Rust), manual key paste or file picker, optional passphrase, and explicit
    TOFU host-key confirmation before Create is enabled. */
 import { type Dispatch, type SetStateAction, useState } from 'react'
-import { FolderOpenIcon } from 'lucide-react'
+import { SshJumpFields, SshKeyFields, TargetHostKey } from '~/shared/ssh-jump-fields'
 
 import { api, errorMessage, type ServerView } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { visibleText } from '~/shared/lib/hidden-chars'
 import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
-  applyProbedHostKey, applyServerPrefill, isSshHostKeyVerified, parseSshPort, sshEndpointKey, trustProbedHostKey,
+  applyProbedHostKey, applyServerPrefill, changeTargetKey, jumpForProbe, isSshHostKeyVerified, parseSshPort, sshEndpointKey, trustProbedHostKey,
   updateSshHost, updateSshPort, updateSshPrivateKey, updateSshUser, withSshKeyFile, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
-import { Badge } from '~/shared/ui/badge'
 import { Button } from '~/shared/ui/button'
 import { Input } from '~/shared/ui/input'
 import { OptionSelect, type SelectOption } from '~/shared/ui/option-select'
-import { PasswordInput } from '~/shared/ui/password-input'
 import { Spinner } from '~/shared/ui/spinner'
-import { Textarea } from '~/shared/ui/textarea'
-import { VisibleText } from '~/shared/ui/visible-text'
 
 function ServerPrefillBar({
   servers, prefilling, selectedId, onPick,
@@ -55,66 +50,6 @@ function ServerPrefillBar({
   )
 }
 
-function SshKeyFields({
-  form, pickingFile, onPrivateKey, onPickFile, onPassphrase,
-}: {
-  form: SshExitFormState
-  pickingFile: boolean
-  onPrivateKey: (text: string) => void
-  onPickFile: () => void
-  onPassphrase: (text: string) => void
-}) {
-  return (
-    <>
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">{t('Private key')}</span>
-          <Button size="xs" variant="outline" disabled={pickingFile} onClick={onPickFile}>
-            {pickingFile ? <Spinner size="xs" /> : <FolderOpenIcon aria-hidden />}
-            {t('Load from file')}
-          </Button>
-        </div>
-        {form.fromServerId && form.fromServerName ? (
-          <Badge variant="quiet" className="max-w-full self-start">
-            <span className="truncate">
-              <VisibleText
-                text={t('A new key for tunnels only will be allowed on {server}', {
-                  server: form.fromServerName,
-                })}
-              />
-            </span>
-          </Badge>
-        ) : null}
-        <Textarea
-          size="sm"
-          rows={2}
-          className="font-mono text-xs"
-          aria-label={t('Private key')}
-          placeholder={
-            form.fromServerId
-              ? t('A key for tunnels only is made on save (paste to replace)')
-              : form.pickedKey
-                ? t('Key loaded from {file} (paste to replace)', { file: visibleText(form.pickedKey.label) })
-                : '-----BEGIN OPENSSH PRIVATE KEY-----'
-          }
-          value={form.privateKey}
-          onChange={e => onPrivateKey(e.currentTarget.value)}
-        />
-      </div>
-      <PasswordInput
-        size="compact"
-        aria-label={t('Passphrase (optional)')}
-        placeholder={t('Passphrase (optional)')}
-        autoComplete="off"
-        showLabel={t('Show the passphrase')}
-        hideLabel={t('Hide the passphrase')}
-        value={form.passphrase}
-        onChange={e => onPassphrase(e.currentTarget.value)}
-      />
-    </>
-  )
-}
-
 export function NewProfileSshBox({
   servers, form, error, onChange, onError, placedOn,
 }: {
@@ -127,13 +62,15 @@ export function NewProfileSshBox({
   onChange: Dispatch<SetStateAction<SshExitFormState>>
   onError: (msg: string) => void
 }) {
+  const targetKey = form.suppliedKey ?? ''
+  const manual = Boolean(placedOn && form.jump)
   const [probing, setProbing] = useState(false)
   const [prefilling, setPrefilling] = useState(false)
   const [pickingFile, setPickingFile] = useState(false)
   const [matchNote, setMatchNote] = useState(false)
   const [routed, setRouted] = useState<RoutedServer | null>(null)
 
-  const canProbe = Boolean(form.host.trim() && parseSshPort(form.port) !== null)
+  const canProbe = jumpForProbe(form) !== null && Boolean(form.host.trim() && parseSshPort(form.port) !== null)
   const verified = isSshHostKeyVerified(form)
 
   const pickServer = async (serverId: string) => {
@@ -167,13 +104,16 @@ export function NewProfileSshBox({
 
   const probeHostKey = async () => {
     const port = parseSshPort(form.port)
-    if (!form.host.trim() || port === null || probing) return
+    const jump = jumpForProbe(form)
+    if (!form.host.trim() || port === null || probing || jump === null) return
+    if (manual && !targetKey.trim()) return
     const probedFor = sshEndpointKey(form.host, port)
     setProbing(true)
     onError(''); setRouted(null); setMatchNote(false)
     try {
-      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { serverId: placedOn })
+      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { serverId: placedOn, ...(jump ? { jump } : {}), ...(manual ? { suppliedKey: targetKey.trim() } : {}) })
       onChange(curr => {
+        if (curr.jump !== form.jump || curr.suppliedKey !== form.suppliedKey) return curr
         const res = applyProbedHostKey(curr, probed, probedFor)
         if (res.alreadyMatched) setMatchNote(true)
         return res.form
@@ -188,7 +128,8 @@ export function NewProfileSshBox({
 
   return (
     <div className="flex flex-col gap-2.5 rounded-md border border-border/60 bg-background p-2.5">
-      <ServerPrefillBar servers={servers} prefilling={prefilling} selectedId={form.fromServerId ?? ''}
+      <SshJumpFields serverId={placedOn} form={form} onChange={onChange} busy={probing || prefilling} />
+      <ServerPrefillBar servers={form.jump ? [] : servers} prefilling={prefilling} selectedId={form.fromServerId ?? ''}
         onPick={id => { void pickServer(id) }} />
       <div className="flex flex-wrap gap-2 sm:flex-nowrap">
         <div className="min-w-0 flex-1">
@@ -211,10 +152,11 @@ export function NewProfileSshBox({
         onPrivateKey={text => onChange(c => updateSshPrivateKey(c, text))}
         onPickFile={() => { void pickKeyFile() }}
         onPassphrase={passphrase => onChange(c => ({ ...c, passphrase }))} />
+      {manual ? <TargetHostKey value={targetKey} onChange={value => onChange(c => changeTargetKey(c, value))} disabled={probing} /> : null}
       <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-muted-foreground">{t('Host key')}</span>
-          <Button size="xs" variant="outline" disabled={probing || !canProbe}
+          <Button size="xs" variant="outline" disabled={probing || !canProbe || (manual && !targetKey.trim())}
             onClick={() => { void probeHostKey() }}>
             {probing ? <Spinner size="xs" /> : null}
             {verified ? t('Re-verify') : t('Verify host key')}

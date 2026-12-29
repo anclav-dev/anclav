@@ -14,7 +14,7 @@ import {
   type ProfileDetail, type ProfileSummary, type ServerView,
 } from '../src/shared/api.ts'
 import {
-  applyProbedHostKey, applyServerPrefill, buildSshExitInput, emptySshExitForm,
+  applyProbedHostKey, applyServerPrefill, buildSshExitInput, changeJump, emptySshExitForm, jumpForProbe,
   isSshExitFormDirty, isSshExitFormValid, isSshHostKeyVerified, keepsSavedSshKey,
   keepsSavedSshPassphrase, sshExitFormOf, trustProbedHostKey, updateSshHost,
   updateSshPort, updateSshPrivateKey,
@@ -382,4 +382,104 @@ describe('NewProfileDialog SSH Proxy flow', () => {
     assert.equal(savedExits[0][1].host, '203.0.113.10')
     assert.equal(savedExits[0][1].hostKey, PROBED_A.hostKey)
   })
+})
+
+describe('SSH jump host', () => {
+  it('keeps saved keys out of IPC and invalidates target trust when the route changes', () => {
+    const saved: ExitView = {
+      kind: 'ssh', hasPassword: false,
+      ssh: {
+        host: 'target.internal', user: 'alice', port: 22, names: 'proxy', hasPassphrase: false, ...PROBED_B,
+        jump: { host: 'bastion.example', user: 'bob', port: 2200, hasPassphrase: true, ...PROBED_A },
+      },
+    }
+    const form = sshExitFormOf(saved)
+    assert.ok(form.jump)
+    assert.equal(isSshExitFormDirty(form, saved), false)
+    const via = jumpForProbe(form, saved)
+    assert.ok(via)
+    assert.equal(via.privateKey, undefined)
+    assert.equal(via.passphrase, undefined)
+    assert.equal(via.hostKey, PROBED_A.hostKey)
+    const changed = changeJump(form, updateSshHost(form.jump, 'other.example'))
+    assert.equal(jumpForProbe(changed, saved), null)
+    assert.equal(buildSshExitInput(changed, saved), null)
+    assert.equal(isSshHostKeyVerified(changed), false)
+    const removed = changeJump(form)
+    assert.ok(isSshExitFormDirty(removed, saved))
+    assert.equal(isSshHostKeyVerified(removed), false)
+  })
+
+  it('only probes the target after trusting the bastion and sends both pins on save', async () => {
+    api.listServers = async () => []
+    api.listProxies = async () => []
+    api.onProxyCheck = () => () => {}
+    const probes: Array<[string, ExitInput['jump']]> = []
+    api.probeSshExitHostKey = async (host, _port, from) => {
+      probes.push([host, from?.jump])
+      return from?.jump ? PROBED_B : PROBED_A
+    }
+    const sent: ExitInput[] = []
+    api.setExit = async (_id, input) => { sent.push(input); return sampleProfile() }
+    renderUi(h(ExitSection, { profile: sampleProfile(), onChange: () => {} }))
+    await pickOption('Exit', 'SSH Proxy')
+    await userClick(screen.getByRole('switch', { name: 'SSH jump host' }))
+    const fill = (name: string, a: string, b: string) => {
+      const both = screen.getAllByLabelText(name)
+      fireEvent.change(both[0], { target: { value: a } })
+      fireEvent.change(both[1], { target: { value: b } })
+    }
+    fill('Host', 'bastion.example', 'target.internal')
+    fill('User', 'jump', 'ops')
+    fill('Private key', 'jump-key', 'target-key')
+    const verify = screen.getAllByRole('button', { name: 'Verify host key' })
+    assert.equal((verify[1] as HTMLButtonElement).disabled, true)
+    await userClick(verify[0])
+    await userClick(await screen.findByRole('button', { name: 'Trust this host key' }))
+    await userClick(screen.getByRole('button', { name: 'Verify host key' }))
+    await userClick(await screen.findByRole('button', { name: 'Trust this host key' }))
+    assert.deepEqual(probes.map(([host, via]) => [host, via?.hostKey]), [
+      ['bastion.example', undefined], ['target.internal', PROBED_A.hostKey],
+    ])
+    await userClick(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => assert.equal(sent.length, 1))
+    assert.equal(sent[0].hostKey, PROBED_B.hostKey)
+    assert.equal(sent[0].privateKey, 'target-key')
+    assert.equal(sent[0].jump?.hostKey, PROBED_A.hostKey)
+    assert.equal(sent[0].jump?.privateKey, 'jump-key')
+  })
+})
+
+it('remote jump exits confirm the supplied target key without probing the target directly', async () => {
+  const profile = sampleProfile({
+    kind: 'ssh', hasPassword: false,
+    ssh: {
+      host: 'target.internal', user: 'alice', port: 22, names: 'proxy', hasPassphrase: false, ...PROBED_A,
+      jump: { host: 'bastion.example', user: 'bob', port: 2200, hasPassphrase: true, ...PROBED_A },
+    },
+  })
+  profile.location = 'server'
+  const supplied: Array<string | undefined> = []
+  api.listServers = async () => []
+  api.listProxies = async () => []
+  api.onProxyCheck = () => () => {}
+  api.probeSshExitHostKey = async (_host, _port, from) => {
+    assert.equal(from?.profileId, profile.id)
+    assert.equal(from?.jump?.host, 'bastion.example')
+    supplied.push(from?.suppliedKey)
+    return PROBED_B
+  }
+  renderUi(h(ExitSection, { profile, onChange: () => {} }))
+  const field = screen.getByPlaceholderText('ssh-ed25519 …')
+  assert.equal((screen.getAllByRole('button', { name: 'Re-verify' })[1] as HTMLButtonElement).disabled, true)
+  fireEvent.change(field, { target: { value: PROBED_B.hostKey } })
+  await userClick(screen.getByRole('button', { name: 'Verify host key' }))
+  assert.ok(await screen.findByText(PROBED_B.fingerprint))
+  assert.deepEqual(supplied, [PROBED_B.hostKey])
+  const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  assert.ok(save.disabled)
+  await userClick(screen.getByRole('button', { name: 'Trust this host key' }))
+  assert.equal(save.disabled, false)
+  fireEvent.change(field, { target: { value: 'changed' } })
+  assert.ok(save.disabled)
 })

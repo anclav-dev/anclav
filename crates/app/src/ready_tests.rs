@@ -128,6 +128,7 @@ fn all_pass_ready_combines_clean_probe_and_open_endpoints() {
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -155,6 +156,7 @@ fn offline_exit_reports_ready_without_touching_network() {
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -178,6 +180,7 @@ fn non_agent_profile_is_ready_only_with_an_exit_verified_now() {
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -234,6 +237,7 @@ fn stopped_profile_reports_stopped_without_ssh_or_network_calls() {
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -259,6 +263,7 @@ fn endpoint_failure_returns_warn_when_isolation_is_clean() {
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::refusing("api.anthropic.com");
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -283,6 +288,7 @@ fn leak_failure_returns_fail_even_when_all_endpoints_pass() {
     let shell = FakeShell::leaking(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -309,6 +315,7 @@ fn unreachable_machine_short_circuits_and_pin_mismatch_uses_exit_pin_mismatch_co
     let shell = FakeShell::clean(&p);
     let exits = FakeExits::all_open();
     let svc = ReadyService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,

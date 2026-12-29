@@ -20,6 +20,7 @@ pub(super) fn sample_cfg(passphrase: Option<&str>) -> SshTunnelConfig {
         known_hosts_line: format!("[example.com]:2222 ssh-ed25519 {TEST_ED25519_BLOB}"),
         private_key: Zeroizing::new("-----BEGIN OPENSSH PRIVATE KEY-----\nTESTKEY".to_owned()),
         passphrase: passphrase.map(|p| Zeroizing::new(p.to_owned())),
+        jump: None,
         route: None,
     }
 }
@@ -42,6 +43,7 @@ fn files<'a>(
     known_hosts: &'a Path,
 ) -> ops::Files<'a> {
     ops::Files {
+        jump: None,
         socket,
         public_key,
         agent,

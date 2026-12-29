@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn control_messages_use_tagged_json() {
-    assert_eq!(CONTROL_VERSION, 22);
+    assert_eq!(CONTROL_VERSION, 23);
     let json = serde_json::to_string(&ControlRequest::WaitSettled { timeout_ms: 5 }).unwrap();
     assert_eq!(json, r#"{"type":"wait_settled","timeout_ms":5}"#);
     let addon_req = ControlRequest::BrowserAddon {
@@ -188,10 +188,27 @@ fn vm_secrets_and_network_spec_round_trip_ssh_exit() {
         host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl".into(),
         names: anclav_domain::ProxyNames::Proxy,
         has_passphrase: true,
+        jump: None,
         server: None,
     }));
     let exit_json = serde_json::to_string(&ssh_exit).unwrap();
     assert_eq!(serde_json::from_str::<PublicExit>(&exit_json).unwrap(), ssh_exit);
+    let PublicExit::Ssh(mut target) = ssh_exit else {
+        unreachable!()
+    };
+    let mut jump = target.clone();
+    jump.host = "bastion.example".into();
+    target.jump = Some(Box::new(anclav_domain::PublicSshJumpHost {
+        host: jump.host,
+        port: jump.port,
+        user: jump.user,
+        host_key: jump.host_key,
+        has_passphrase: jump.has_passphrase,
+    }));
+    let routed = PublicExit::Ssh(target);
+    let wire = serde_json::to_value(&routed).unwrap();
+    assert!(wire["host"].is_object());
+    assert_eq!(serde_json::from_value::<PublicExit>(wire).unwrap(), routed);
 }
 
 #[test]

@@ -14,9 +14,9 @@ use super::*;
 use crate::exit_arg::ExitArgs;
 use crate::{Cli, Cmd};
 
-const SAMPLE_HOST_KEY: &str =
+pub(super) const SAMPLE_HOST_KEY: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
-const SAMPLE_PRIV_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET-KEY-MATERIAL-NEVER-LEAK\n-----END OPENSSH PRIVATE KEY-----\n";
+pub(super) const SAMPLE_PRIV_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET-KEY-MATERIAL-NEVER-LEAK\n-----END OPENSSH PRIVATE KEY-----\n";
 
 #[test]
 fn cli_parses_ssh_exit_flags_on_set_and_new() {
@@ -248,6 +248,7 @@ const FAKE_EXIT_KEY: ExitKeyMaker<'static> = &|_, _, _| {
 
 fn saved_server_opts(sid: &str) -> SshExitResolve<'_> {
     SshExitResolve {
+        jump: None,
         endpoint_override: None,
         ssh_server: Some(sid),
         ssh_key: None,

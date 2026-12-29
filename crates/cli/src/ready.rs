@@ -59,6 +59,7 @@ pub fn run(ctx: &Ctx, args: &ReadyArgs) -> Result<bool> {
         keys: &ctx.keys,
     };
     let svc = ReadyService {
+        servers: &ctx.servers,
         store: &ctx.profiles,
         vault: &*ctx.vault,
         exits: &ThroughExit,

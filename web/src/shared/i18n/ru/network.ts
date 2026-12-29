@@ -115,6 +115,8 @@ export const ruNetwork: Record<string, string> = {
   'Entry type': 'Тип входного узла',
   'Inherit default': 'По умолчанию',
   'Choose .conf…': 'Выбрать .conf…',
+  'For a remote profile, paste the target server’s public host key and confirm its fingerprint.': 'Для удалённого профиля вставьте открытый ключ целевого сервера и подтвердите его отпечаток.',
+  'SSH jump host': 'Промежуточный SSH-сервер',
   'SSH server': 'SSH-сервер',
   'Tor': 'Tor',
   'Tor (127.0.0.1:{port})': 'Tor (127.0.0.1:{port})',

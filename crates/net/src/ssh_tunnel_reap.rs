@@ -57,7 +57,7 @@ fn read_pids(pid_file: &Path) -> Vec<u32> {
     };
     let _ = file.take(64).read_to_string(&mut text);
     text.lines()
-        .take(2)
+        .take(3)
         .filter_map(|l| l.trim().parse::<u32>().ok().filter(|p| *p > 1))
         .collect()
 }

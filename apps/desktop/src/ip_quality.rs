@@ -8,6 +8,7 @@
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
+use crate::AppHandle;
 use anclav_app::{
     IpReputationKeys, IpReputationKeysStatus, IpReputationProvider, load_reputation_keys,
     reputation_keys_status, resolve_profile_ip_quality_route, resolve_saved_proxy_ip_quality_route,
@@ -20,7 +21,6 @@ use anclav_reach::{
 };
 use rand::Rng as _;
 use serde::Serialize;
-use crate::AppHandle;
 
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
@@ -280,6 +280,7 @@ pub async fn check_profile_ip_quality(app: AppHandle, id: String) -> CommandResu
             &pid,
             &default_entry,
             ssh_opt,
+            &shared.core.servers,
             &shared.core.profiles,
             &shared.core.proxies,
             &*shared.core.vault,

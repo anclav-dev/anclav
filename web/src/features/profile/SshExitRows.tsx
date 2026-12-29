@@ -12,9 +12,10 @@ import {
 } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { visibleText } from '~/shared/lib/hidden-chars'
+import { SshJumpFields, TargetHostKey } from '~/shared/ssh-jump-fields'
 import { SshHostKeyStatus } from '~/shared/ssh-host-key-box'
 import {
-  applyProbedHostKey, applyServerPrefill, buildSshExitInput, isSshExitFormDirty, isSshExitFormValid,
+  applyProbedHostKey, applyServerPrefill, changeTargetKey, jumpForProbe, buildSshExitInput, isSshExitFormDirty, isSshExitFormValid,
   isSshHostKeyVerified, keepsSavedSshKey, keepsSavedSshPassphrase, parseSshPort, sshEndpointKey, sshExitFormOf,
   trustProbedHostKey, updateSshHost, updateSshPort, updateSshPrivateKey, updateSshUser, withSshKeyFile, isExpiredKeyPick, withoutKeyPick, routedServerOf, type RoutedServer, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
@@ -174,6 +175,8 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
   const [syncedFor, setSyncedFor] = useState(syncKey)
   const [form, setForm] = useState<SshExitFormState>(() => sshExitFormOf(profile.exitView))
   const [servers, setServers] = useState<ServerView[]>([])
+  const targetKey = form.suppliedKey ?? ''
+  const manual = Boolean(profile.location === 'server' && form.jump)
   const [probing, setProbing] = useState(false)
   const [prefilling, setPrefilling] = useState(false)
   const [pickingFile, setPickingFile] = useState(false)
@@ -235,15 +238,18 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
 
   const probeHostKey = async () => {
     const port = parseSshPort(form.port)
-    if (!form.host.trim() || port === null || probing) return
+    const jump = jumpForProbe(form, profile.exitView)
+    if (!form.host.trim() || port === null || probing || jump === null) return
+    if (manual && !targetKey.trim()) return
     const probedFor = sshEndpointKey(form.host, port)
     setProbing(true)
     setProbeError('')
     setRouted(null)
     setMatchNote(false)
     try {
-      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { profileId: profile.id })
+      const probed = await api.probeSshExitHostKey(form.host.trim(), port, { profileId: profile.id, ...(jump ? { jump } : {}), ...(manual ? { suppliedKey: targetKey.trim() } : {}) })
       setForm(curr => {
+        if (curr.jump !== form.jump || curr.suppliedKey !== form.suppliedKey) return curr
         const res = applyProbedHostKey(curr, probed, probedFor)
         if (res.alreadyMatched) setMatchNote(true)
         return res.form
@@ -257,7 +263,7 @@ function useSshExitRowsState(profile: ProfileDetail, failure: unknown) {
   }
 
   return {
-    form, setForm, servers, probing, prefilling, pickingFile, probeError, setProbeError, routed, setRouted,
+    form, setForm, servers, probing, manual, targetKey, prefilling, pickingFile, probeError, setProbeError, routed, setRouted,
     matchNote, setMatchNote, askLocalDns, setAskLocalDns, pickServer, pickKeyFile, probeHostKey,
   }
 }
@@ -271,14 +277,16 @@ export function SshExitRows({ profile, busy, failure, onSave }: {
 }) {
   const st = useSshExitRowsState(profile, failure)
   const saved = profile.exitView
-  const canProbe = Boolean(st.form.host.trim() && parseSshPort(st.form.port) !== null)
+  const canProbe = jumpForProbe(st.form, saved) !== null && Boolean(st.form.host.trim() && parseSshPort(st.form.port) !== null)
   const verified = isSshHostKeyVerified(st.form)
   const valid = isSshExitFormValid(st.form, saved)
   const dirty = isSshExitFormDirty(st.form, saved)
 
   return (
     <>
-      <SavedServerPrefillRow servers={st.servers} busy={busy} prefilling={st.prefilling}
+      <SshJumpFields profileId={profile.id} form={st.form} saved={saved} onChange={st.setForm}
+          busy={busy || st.probing || st.prefilling} />
+      <SavedServerPrefillRow servers={st.form.jump ? [] : st.servers} busy={busy} prefilling={st.prefilling}
         selectedId={st.form.fromServerId ?? ''} onPick={id => { void st.pickServer(id) }} />
       <SshEndpointRows form={st.form} busy={busy} probing={st.probing}
         onHost={host => { st.setProbeError(''); st.setRouted(null); st.setMatchNote(false); st.setForm(c => updateSshHost(c, host)) }}
@@ -295,6 +303,7 @@ export function SshExitRows({ profile, busy, failure, onSave }: {
             disabled={busy}
             onChange={names => (names === 'host' ? st.setAskLocalDns(true) : st.setForm(c => ({ ...c, names })))} />
         )} />
+      {st.manual ? <TargetHostKey value={st.targetKey} onChange={value => st.setForm(c => changeTargetKey(c, value))} disabled={busy || st.probing} /> : null}
       <SettingsRow title={t('Host key')} icon={<ShieldCheckIcon />}
         status={(
           <SshHostKeyStatus form={st.form} error={st.probeError} matchNote={st.matchNote} disabled={busy}
@@ -302,7 +311,7 @@ export function SshExitRows({ profile, busy, failure, onSave }: {
             onTrust={() => { st.setMatchNote(false); st.setForm(c => trustProbedHostKey(c)) }} />
         )}
         control={(
-          <Button size="xs" variant="outline" disabled={busy || st.probing || !canProbe}
+          <Button size="xs" variant="outline" disabled={busy || st.probing || !canProbe || (st.manual && !st.targetKey.trim())}
             onClick={() => { void st.probeHostKey() }}>
             {st.probing ? <Spinner size="xs" /> : null}
             {verified ? t('Re-verify') : t('Verify host key')}

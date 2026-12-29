@@ -32,7 +32,7 @@ pub(crate) fn probe_where_it_leaves(
 
 /// Where the host key of `whose` exit is read (`None`: a server's own route,
 /// read here); refused while its entry hop is on.
-fn probe_origin(ctx: Option<&Ctx>, whose: Option<&ProbeFor>) -> Result<ProbeFrom> {
+pub(super) fn probe_origin(ctx: Option<&Ctx>, whose: Option<&ProbeFor>) -> Result<ProbeFrom> {
     let Some(whose) = whose else {
         return Ok(ProbeFrom::ThisComputer);
     };

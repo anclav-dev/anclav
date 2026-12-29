@@ -293,9 +293,10 @@ pub use sqlite_read::{
     read_table_with_wal as read_sqlite_table_with_wal,
 };
 pub use ssh_exit::{
-    DEFAULT_SSH_PORT, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, PublicSshExit, SshExit,
-    SshExitError, parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host, validate_ssh_host_key,
-    validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key, validate_ssh_user,
+    DEFAULT_SSH_PORT, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, PublicSshExit, PublicSshJumpHost,
+    SshExit, SshExitError, SshJumpHost, parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host,
+    validate_ssh_host_key, validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key,
+    validate_ssh_user,
 };
 pub use sync_report::{GuestVersion, REPORT_PATHS, SyncReport, ToReview};
 pub use template::{

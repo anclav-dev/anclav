@@ -77,7 +77,7 @@ pub use pin::{DEFAULT_PIN_CHECK_INTERVAL, ExitPin, PinGate, PinMismatch, PinMode
 pub use reach::{REACH_TIMEOUT, Reached, reach, reach_via};
 pub use ssh_tunnel::{
     ProbedHostKey, ProxyPipe, SSH_EXIT_PID_FILE, SshTunnel, SshTunnelConfig, SshTunnelError,
-    host_key_from_keyscan, probe_ssh_host_key, reap_orphan_ssh_tunnel,
+    host_key_from_keyscan, probe_ssh_host_key, probe_ssh_host_key_via, reap_orphan_ssh_tunnel,
 };
 pub use tor::{TOR_BOOTSTRAP_TIMEOUT, TOR_CONNECT_TIMEOUT, TorConfig, TorError, TorExit};
 pub use wg::{WgConfig, WgConfigError, WgKeys};

@@ -32,6 +32,7 @@ export function previewExitViewOf(input: ExitInput, prev?: ExitView): ExitView {
       kind: 'ssh',
       hasPassword: false,
       ssh: {
+        ...(input.jump ? { jump: previewExitViewOf({ ...input.jump, kind: 'ssh' }, { kind: 'ssh', hasPassword: false, ssh: prevSsh?.jump && { ...prevSsh.jump, names: 'proxy' } }).ssh } : {}),
         host: input.host?.trim() || prevSsh?.host || '',
         port: input.port ?? prevSsh?.port ?? 22,
         user: input.user?.trim() || prevSsh?.user || '',

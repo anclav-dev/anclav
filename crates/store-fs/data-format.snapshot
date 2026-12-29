@@ -1,5 +1,5 @@
 # The stored types' shape (ADR 0021): `cargo xtask data-format --accept` writes it.
-format 2
+format 3
 Settings crates/store-fs/src/settings.rs 917fbbbc2aa5fc40
 Language crates/store-fs/src/settings.rs 591b54e959e8d7eb
 ImageSource crates/store-fs/src/settings.rs 998cfc0409e0384c
@@ -12,7 +12,7 @@ VaultBlob crates/store-fs/src/vault_crypto.rs 835d3d140dfeaf43
 StateFile crates/store-fs/src/profiles.rs 585a4f6082ca269e
 AutoStartTable crates/store-fs/src/server_autostart.rs 7b5943cc749520f9
 TrustTable crates/store-fs/src/host_build_trust.rs 6cb67bff38e91569
-ExitSecrets crates/domain/src/secrets.rs 1a6854e241521e18
+ExitSecrets crates/domain/src/secrets.rs 71964c7d832b5909
 ProfileSecrets crates/domain/src/secrets.rs 0a9e5663cda64bbb
 PublicExit crates/domain/src/secrets.rs 042d67b9f09a441c
 ServerSecrets crates/domain/src/server_secrets.rs 88d69be3bf241fb1

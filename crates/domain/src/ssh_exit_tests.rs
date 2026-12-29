@@ -292,6 +292,7 @@ fn exit_ssh_split_join_roundtrip_redacts_secrets_and_rejects_missing_secrets() {
         host_key: SAMPLE_ED25519.into(),
         names: ProxyNames::Proxy,
         has_passphrase: false,
+        jump: None,
         server: None,
     };
     assert!(expected.is_local());
@@ -364,3 +365,6 @@ fn an_exit_on_this_computer_is_accepted() {
         assert!(line.parse::<Exit>().is_ok(), "{line}");
     }
 }
+
+#[path = "ssh_jump_tests.rs"]
+mod jump_tests;

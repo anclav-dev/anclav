@@ -67,3 +67,43 @@ fn stale_from_server_id_never_tags_an_exit_pointing_at_another_endpoint() {
     };
     assert_eq!(unlinked.server, None);
 }
+
+#[test]
+fn jump_keeps_its_own_key_and_passphrase_on_edit() {
+    let mut input = ssh_input("target.internal", None, "target");
+    input.jump = Some(Box::new(
+        serde_json::from_value(serde_json::json!({
+            "host":"bastion.example","port":2222,"user":"bastion","hostKey":SAMPLE_HOST_KEY,
+            "privateKey":OTHER_PRIVATE_KEY,"passphrase":"test-jump-pass"
+        }))
+        .unwrap(),
+    ));
+    let exit = exit_from(&input, &Exit::None).unwrap();
+    let anclav_domain::PublicExit::Ssh(public) = exit.public() else {
+        unreachable!("an SSH input produces an SSH exit")
+    };
+    let json = serde_json::to_string(&ssh_view(&public)).unwrap();
+    assert!(json.contains("bastion.example"));
+    assert!(!json.contains("PRIVATE KEY") && !json.contains("test-jump-pass"));
+    input.private_key = None;
+    let jump = input.jump.as_mut().unwrap();
+    jump.private_key = None;
+    jump.passphrase = None;
+    assert_eq!(exit_from(&input, &exit).unwrap(), exit);
+    input.jump.as_mut().unwrap().host = "changed.example".into();
+    assert!(exit_from(&input, &exit).is_err());
+}
+
+#[test]
+fn remote_jump_requires_a_valid_supplied_pin() {
+    let key = jump::supplied_key(Some(SAMPLE_HOST_KEY)).unwrap();
+    assert_eq!(
+        key.fingerprint,
+        ssh_host_key_fingerprint(SAMPLE_HOST_KEY).unwrap()
+    );
+    assert!(jump::supplied_key(Some("bad key")).is_err());
+    assert_eq!(
+        jump::supplied_key(None).unwrap_err().params["why"],
+        "remoteJumpKey"
+    );
+}

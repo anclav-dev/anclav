@@ -3,6 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::AppHandle;
 use anclav_app::{
     IsolationCheck, MachinePhase, MachineReach, NetworkCheck, ProfileReadyReport, ReadyService, RuntimeStatus,
 };
@@ -11,7 +12,6 @@ use anclav_reach::ThroughExit;
 use anclav_runtime_krun::HostMarkers;
 use anclav_ssh::SshShell;
 use serde::Serialize;
-use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
@@ -141,6 +141,7 @@ pub async fn profile_ready_check(app: AppHandle, id: String) -> CommandResult<Re
             keys: &core.keys,
         };
         let svc = ReadyService {
+            servers: &core.servers,
             store: &core.profiles,
             vault: &*core.vault,
             exits: &ThroughExit,

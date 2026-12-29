@@ -90,8 +90,9 @@ impl Ctx {
         self.browser()
     }
 
-    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore> {
+    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore, FsServers> {
         ReachService {
+            servers: &self.servers,
             store: &self.profiles,
             vault: &self.vault,
             exits: &ThroughExit,

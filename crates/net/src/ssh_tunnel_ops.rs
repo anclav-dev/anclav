@@ -136,6 +136,7 @@ pub(super) fn stderr_file(path: &Path) -> io::Result<fs::File> {
 /// Where `ssh` finds what it needs in the tunnel's directory.
 pub(super) struct Files<'a> {
     pub socket: &'a Path,
+    pub jump: Option<String>,
     pub public_key: &'a Path,
     pub agent: &'a Path,
     pub known_hosts: &'a Path,

@@ -6,8 +6,7 @@ use std::fmt;
 use std::path::Path;
 
 use anclav_domain::{
-    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, PublicExit, SecretName, SecretValue,
-    VaultId,
+    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, SecretName, SecretValue, VaultId,
 };
 use zeroize::Zeroizing;
 
@@ -158,6 +157,7 @@ pub fn resolve_profile_ip_quality_route(
     id: &ProfileId,
     default_entry: &EntryRoute,
     ssh_socket: Option<&Path>,
+    servers: &dyn crate::ServerStore,
     profiles: &impl ProfileStore,
     proxies: &impl ProxyStore,
     vault: &(impl SecretVault + ProxyVault),
@@ -166,11 +166,10 @@ pub fn resolve_profile_ip_quality_route(
     if !profile.location.is_local() {
         return Err(AppError::OnServer(id.clone()));
     }
-    if matches!(&profile.exit, PublicExit::Ssh(s) if s.server.is_some()) {
+    if crate::ssh_exit_link::requires_server_route(&profile.exit, servers)? {
         return Err(AppError::at(
             "resolve IP quality route",
-            "SSH exit to a kept server goes through that server's route and cannot be checked directly from this computer"
-                .into(),
+            "SSH exit or jump host requires a kept server route and cannot be checked directly".into(),
         ));
     }
     let exit = resolve_exit(&profile, vault, proxies)?;
@@ -292,6 +291,7 @@ mod tests {
             &remote.id,
             &EntryRoute::Off,
             None,
+            &crate::fakes::FakeServers::default(),
             &store,
             &crate::NoProxies,
             &vault,
@@ -303,7 +303,7 @@ mod tests {
         );
 
         let mut local_ssh = svc.create("ServerSsh", &mut StdRng::seed_from_u64(2)).unwrap();
-        local_ssh.exit = PublicExit::Ssh(Box::new(PublicSshExit {
+        local_ssh.exit = anclav_domain::PublicExit::Ssh(Box::new(PublicSshExit {
             host: "198.51.100.10".into(),
             port: 22,
             user: "tunnel".into(),
@@ -311,6 +311,7 @@ mod tests {
                 .into(),
             names: ProxyNames::Proxy,
             has_passphrase: false,
+            jump: None,
             server: Some(sid),
         }));
         store.save(&local_ssh).unwrap();
@@ -318,6 +319,7 @@ mod tests {
             &local_ssh.id,
             &EntryRoute::Off,
             None,
+            &crate::fakes::FakeServers::default(),
             &store,
             &crate::NoProxies,
             &vault,

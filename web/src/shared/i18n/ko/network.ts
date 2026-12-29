@@ -115,6 +115,8 @@ export const koNetwork: Record<string, string> = {
   'Entry type': '진입 유형',
   'Inherit default': '기본값 사용',
   'Choose .conf…': '.conf 선택…',
+  'For a remote profile, paste the target server’s public host key and confirm its fingerprint.': '원격 프로필의 경우 대상 서버의 공개 호스트 키를 붙여넣고 지문을 확인하세요.',
+  'SSH jump host': 'SSH 점프 호스트',
   'SSH server': 'SSH 서버',
   'Tor': 'Tor',
   'Tor (127.0.0.1:{port})': 'Tor (127.0.0.1:{port})',

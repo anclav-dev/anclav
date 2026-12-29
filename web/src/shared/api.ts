@@ -168,7 +168,7 @@ const coreApi: CoreApi = {
   chooseWireguard: id => call('choose_wireguard', { id }),
   setWireguardExitText: (id, text) => call('set_wireguard_exit_text', { id, text }),
   probeSshExitHostKey: (host, port, from) => call('probe_ssh_exit_host_key', {
-    host, port, profileId: from?.profileId ?? null, serverId: from?.serverId ?? null,
+    host, port, jump: from?.jump ?? null, suppliedKey: from?.suppliedKey ?? null, profileId: from?.profileId ?? null, serverId: from?.serverId ?? null,
   }),
   pickSshExitKeyFile: () => call('pick_ssh_exit_key_file'),
   serverSshExitPrefill: serverId => call('server_ssh_exit_prefill', { serverId }),

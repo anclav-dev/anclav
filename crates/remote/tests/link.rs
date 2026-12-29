@@ -12,10 +12,7 @@
 mod support;
 
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::num::NonZeroU16;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,7 +26,7 @@ use anclav_domain::{
 use anclav_net::{ProxyPipe, SshTunnel, SshTunnelConfig};
 use anclav_remote::{GivenSecrets, SshRemote, serve_link};
 use anclav_vmm_protocol::server_link::{EXIT_LINK_SOCKET, LinkRole};
-use support::{Kept, Socks, Sshd, pipe, user};
+use support::{Kept, Socks, Sshd, echo, eventually, pipe, through_exit, user};
 use zeroize::Zeroizing;
 
 /// A link at work in a thread, as its own process would run it.
@@ -101,57 +98,6 @@ impl Drop for Link {
     }
 }
 
-/// A server that sends back what it gets, beside sshd (what the exit reaches).
-fn echo() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        for mut c in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut b = [0u8; 4];
-                if c.read_exact(&mut b).is_ok() {
-                    let _ = c.write_all(&b);
-                }
-            });
-        }
-    });
-    port
-}
-
-/// One round trip through the exit's SOCKS5 socket to the echo server.
-fn through_exit(socks: &Path, port: u16) -> bool {
-    let round = || -> std::io::Result<bool> {
-        let mut c = UnixStream::connect(socks)?;
-        c.set_read_timeout(Some(Duration::from_secs(5)))?;
-        c.write_all(&[5, 1, 0])?;
-        let mut hello = [0u8; 2];
-        c.read_exact(&mut hello)?;
-        let p = port.to_be_bytes();
-        c.write_all(&[5, 1, 0, 1, 127, 0, 0, 1, p[0], p[1]])?;
-        let mut reply = [0u8; 10];
-        c.read_exact(&mut reply)?;
-        if reply[1] != 0 {
-            return Ok(false);
-        }
-        c.write_all(b"ping")?;
-        let mut back = [0u8; 4];
-        c.read_exact(&mut back)?;
-        Ok(&back == b"ping")
-    };
-    round().unwrap_or(false)
-}
-
-fn eventually(limit: Duration, mut ok: impl FnMut() -> bool) -> bool {
-    let since = Instant::now();
-    while since.elapsed() < limit {
-        if ok() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    false
-}
-
 #[test]
 fn a_running_ssh_exit_follows_its_servers_way_and_never_goes_direct() {
     if !Path::new(support::SSHD).exists() {
@@ -213,6 +159,7 @@ fn a_running_ssh_exit_follows_its_servers_way_and_never_goes_direct() {
         known_hosts_line: exit.known_hosts_line(),
         private_key: Zeroizing::new(exit.private_key.clone()),
         passphrase: None,
+        jump: None,
         route: Some(ProxyPipe {
             program: pipe(dir.path()),
             verb: "proxy".into(),
@@ -305,6 +252,7 @@ fn an_ssh_exit_on_this_computer_is_pinned_by_its_probe_and_carries_traffic() {
         known_hosts_line: exit.known_hosts_line(),
         private_key: Zeroizing::new(exit.private_key.clone()),
         passphrase: None,
+        jump: None,
         route: None,
     };
     let mut tunnel = SshTunnel::start(&work, &cfg, None).unwrap();

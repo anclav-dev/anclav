@@ -243,6 +243,7 @@ export function ExitInlineDetails({
     )
   }
   if (value === 'ssh') {
+    if (placedOn === '') return null
     return (
       <NewProfileSshBox
         servers={servers}

@@ -16,10 +16,15 @@ pub(crate) fn refuse_login_exit(servers: &impl ServerStore, on: &Server, exit: &
         return Ok(());
     };
     let login = |s: &Server| {
+        let matches = |host: &str, port: u16, user: &str| {
+            host.eq_ignore_ascii_case(s.host.as_str()) && port == s.port.get() && user == s.user.as_str()
+        };
         s.id != on.id
-            && ssh.host.eq_ignore_ascii_case(s.host.as_str())
-            && ssh.port == s.port.get()
-            && ssh.user == s.user.as_str()
+            && (matches(&ssh.host, ssh.port, &ssh.user)
+                || ssh
+                    .jump
+                    .as_deref()
+                    .is_some_and(|j| matches(&j.host, j.port, &j.user)))
     };
     match servers.list()?.into_iter().find(login) {
         Some(server) => Err(Box::new(ExitOnLoginUser {
@@ -68,6 +73,7 @@ mod tests {
             names: ProxyNames::Proxy,
             private_key: String::new(),
             passphrase: None,
+            jump: None,
             server: None,
         }))
     }
@@ -93,6 +99,17 @@ mod tests {
             AppError::ExitKeyStaysHere { server } if server == "box"
         ));
         refuse_login_exit(&saved, &other, &exit(TUNNEL_USER)).unwrap();
+        if let (Exit::Ssh(mut target), Exit::Ssh(jump)) = (exit(TUNNEL_USER), exit("root")) {
+            target.jump = Some(Box::new(anclav_domain::SshJumpHost {
+                host: jump.host.clone(),
+                port: jump.port,
+                user: jump.user.clone(),
+                host_key: String::new(),
+                private_key: String::new(),
+                passphrase: None,
+            }));
+            assert!(refuse_login_exit(&saved, &other, &Exit::Ssh(target)).is_err());
+        }
         refuse_login_exit(&saved, &other, &Exit::System).unwrap();
         refuse_login_exit(&saved, &saved.0, &exit("root")).unwrap();
     }

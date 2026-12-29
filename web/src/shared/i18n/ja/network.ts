@@ -115,6 +115,8 @@ export const jaNetwork: Record<string, string> = {
   'Entry type': 'エントリー種別',
   'Inherit default': 'デフォルトを継承',
   'Choose .conf…': '.conf を選択…',
+  'For a remote profile, paste the target server’s public host key and confirm its fingerprint.': 'リモートプロファイルでは、接続先サーバーのホスト公開鍵を貼り付け、フィンガープリントを確認してください。',
+  'SSH jump host': 'SSH 踏み台サーバー',
   'SSH server': 'SSH サーバー',
   'Tor': 'Tor',
   'Tor (127.0.0.1:{port})': 'Tor (127.0.0.1:{port})',

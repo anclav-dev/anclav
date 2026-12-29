@@ -47,7 +47,18 @@ impl Launcher {
             self.cfg.passphrase.as_ref().map(|p| p.as_str()),
             &|pid| self.note(&[pid]),
         )?;
+        let jump = self
+            .cfg
+            .jump
+            .as_deref()
+            .map(|jump| {
+                super::jump::Jump::start(&self.work_dir, jump, &self.cfg.host, self.cfg.port, &|pid| {
+                    self.note(&[agent.pid(), pid])
+                })
+            })
+            .transpose()?;
         let files = Files {
+            jump: jump.as_ref().map(|j| j.command.clone()),
             socket: &self.socket,
             public_key: &public_key,
             agent: agent.socket(),
@@ -55,8 +66,13 @@ impl Launcher {
         };
         let stderr = self.work_dir.join("ssh.err");
         let mut ssh = spawn_ssh(&self.ssh_bin, &self.cfg, &files, &stderr)?;
-        let watched = Watchdog::start(ssh.id(), &format!("-D {}", self.socket.display()))
-            .and_then(|w| self.note(&[ssh.id(), agent.pid()]).map(|()| w));
+        let watched = Watchdog::start(ssh.id(), &format!("-D {}", self.socket.display())).and_then(|w| {
+            let mut pids = vec![ssh.id(), agent.pid()];
+            if let Some(j) = &jump {
+                pids.push(j.agent.pid());
+            }
+            self.note(&pids).map(|()| w)
+        });
         let watchdog = match watched {
             Ok(w) => w,
             Err(e) => {
@@ -65,6 +81,7 @@ impl Launcher {
             }
         };
         let ready = wait_for_ready(&mut ssh, &self.socket, &stderr, self.timeout, cancelled);
+        drop(jump);
         drop(agent);
         let _ = fs::remove_file(&public_key);
         let failed = match ready {

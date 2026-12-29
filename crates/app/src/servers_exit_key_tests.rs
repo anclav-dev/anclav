@@ -84,6 +84,7 @@ fn ssh_exit(user: &str, key: &str) -> Exit {
         names: ProxyNames::Proxy,
         private_key: key.to_owned(),
         passphrase: None,
+        jump: None,
         server: None,
     }))
 }
@@ -293,6 +294,7 @@ fn retire_exit_key_uses_named_server_and_prefers_routed_when_unnamed() {
             names: ProxyNames::Proxy,
             private_key: EXIT_KEY_PEM.into(),
             passphrase: None,
+            jump: None,
             server: server_id,
         }))
     };
@@ -310,7 +312,8 @@ fn retire_exit_key_uses_named_server_and_prefers_routed_when_unnamed() {
     // Named server missing: never falls back to a direct server at the same host:port.
     remote.connected.borrow_mut().clear();
     let missing = ServerId::try_from("00000000000000ff").unwrap();
-    svc.retire_exit_key(&make_old(Some(missing)), &Exit::None).unwrap();
+    svc.retire_exit_key(&make_old(Some(missing)), &Exit::None)
+        .unwrap();
     assert!(remote.connected.borrow().is_empty());
 
     // (b) Unnamed legacy SSH exit prefers the routed server over direct via `kept_for`.

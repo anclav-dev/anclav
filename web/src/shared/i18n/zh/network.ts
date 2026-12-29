@@ -115,6 +115,8 @@ export const zhNetwork: Record<string, string> = {
   'Entry type': '入口类型',
   'Inherit default': '跟随默认设置',
   'Choose .conf…': '选择 .conf…',
+  'For a remote profile, paste the target server’s public host key and confirm its fingerprint.': '对于远程配置，请粘贴目标服务器的主机公钥并确认指纹。',
+  'SSH jump host': 'SSH 跳板机',
   'SSH server': 'SSH 服务器',
   'Tor': 'Tor',
   'Tor (127.0.0.1:{port})': 'Tor (127.0.0.1:{port})',

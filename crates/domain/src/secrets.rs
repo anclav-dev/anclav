@@ -86,6 +86,10 @@ pub struct ExitSecrets {
     pub ssh_private_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_passphrase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_jump_private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_jump_passphrase: Option<String>,
 }
 
 impl fmt::Debug for ExitSecrets {
@@ -197,19 +201,13 @@ impl Exit {
             }
             Self::Tor(cfg) => PublicExit::Tor(cfg.clone()),
             Self::Ssh(s) => {
-                let passphrase = s.passphrase.clone().filter(|p| !p.is_empty());
-                let has_passphrase = passphrase.is_some();
                 secrets.ssh_private_key = Some(s.private_key.clone());
-                secrets.ssh_passphrase = passphrase;
-                PublicExit::Ssh(Box::new(PublicSshExit {
-                    host: s.host.clone(),
-                    port: s.port,
-                    user: s.user.clone(),
-                    host_key: s.host_key.clone(),
-                    names: s.names,
-                    has_passphrase,
-                    server: s.server.clone(),
-                }))
+                secrets.ssh_passphrase = s.passphrase.clone().filter(|p| !p.is_empty());
+                if let Some(jump) = &s.jump {
+                    secrets.ssh_jump_private_key = Some(jump.private_key.clone());
+                    secrets.ssh_jump_passphrase.clone_from(&jump.passphrase);
+                }
+                PublicExit::Ssh(Box::new(s.metadata()))
             }
         };
         (public, secrets)
@@ -296,7 +294,8 @@ impl PublicExit {
                     (true, Some(p)) if !p.is_empty() => Some(p),
                     (true, _) => return Err(ExitError::SecretMissing("the SSH exit's passphrase")),
                 };
-                let ssh = SshExit::new(
+                s.validate()?;
+                let mut ssh = SshExit::new(
                     &s.host,
                     s.port,
                     &s.user,
@@ -306,6 +305,29 @@ impl PublicExit {
                     passphrase,
                 )?
                 .at_server(s.server);
+                if let Some(jump) = s.jump {
+                    let key = secrets
+                        .ssh_jump_private_key
+                        .ok_or(ExitError::SecretMissing("the SSH jump host's private key"))?;
+                    let pass = if jump.has_passphrase {
+                        Some(
+                            secrets
+                                .ssh_jump_passphrase
+                                .filter(|p| !p.is_empty())
+                                .ok_or(ExitError::SecretMissing("the SSH jump host's passphrase"))?,
+                        )
+                    } else {
+                        None
+                    };
+                    ssh.jump = Some(Box::new(crate::SshJumpHost::new(
+                        &jump.host,
+                        jump.port,
+                        &jump.user,
+                        &jump.host_key,
+                        key,
+                        pass,
+                    )?));
+                }
                 Exit::Ssh(Box::new(ssh))
             }
         })

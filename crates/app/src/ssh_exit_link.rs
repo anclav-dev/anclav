@@ -26,7 +26,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             let PublicExit::Ssh(ssh) = &profile.exit else {
                 continue;
             };
-            if ssh.server.is_some() {
+            if ssh.server.is_some() || ssh.jump.is_some() {
                 continue;
             }
             let fingerprint = ssh.fingerprint();
@@ -37,6 +37,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             update(self.profiles, &profile.id, |p| {
                 if let PublicExit::Ssh(ssh) = &mut p.exit
                     && ssh.server.is_none()
+                    && ssh.jump.is_none()
                 {
                     ssh.server = Some(id.clone());
                 }
@@ -79,6 +80,20 @@ pub fn routed_at<'a>(servers: &'a [Server], host: &str, port: u16) -> Option<&'a
     kept_at(servers, host, port).find(|s| s.routed())
 }
 
+/// A standalone jump is dialled directly. Its address may have acquired a
+/// mandatory route after this profile was saved or imported.
+pub(crate) fn requires_server_route(exit: &PublicExit, servers: &dyn ServerStore) -> Result<bool, AppError> {
+    let PublicExit::Ssh(ssh) = exit else {
+        return Ok(false);
+    };
+    if ssh.server.is_some() {
+        return Ok(true);
+    }
+    let Some(jump) = &ssh.jump else { return Ok(false) };
+    let all = servers.list().step("check the SSH jump host's current route")?;
+    Ok(routed_at(&all, &jump.host, jump.port).is_some())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
@@ -103,6 +118,7 @@ mod tests {
             host_key: HOST_KEY.into(),
             names: ProxyNames::Proxy,
             has_passphrase: false,
+            jump: None,
             server: None,
         }))
     }
@@ -129,6 +145,20 @@ mod tests {
             .unwrap();
         elsewhere.exit = ssh_to("other.example.com");
         store.save(&elsewhere).unwrap();
+        let mut via = profiles.create("Via", &mut StdRng::seed_from_u64(3)).unwrap();
+        via.exit = ssh_to("box.example.com");
+        if let (PublicExit::Ssh(target), PublicExit::Ssh(jump)) =
+            (&mut via.exit, ssh_to("bastion.example.com"))
+        {
+            target.jump = Some(Box::new(anclav_domain::PublicSshJumpHost {
+                host: jump.host,
+                port: jump.port,
+                user: jump.user,
+                host_key: jump.host_key,
+                has_passphrase: jump.has_passphrase,
+            }));
+        }
+        store.save(&via).unwrap();
         let (remote, vault) = (FakeRemote::default(), FakeSecrets::default());
         let svc = ServersService {
             profiles: &store,
@@ -139,6 +169,7 @@ mod tests {
         assert_eq!(svc.link_ssh_exits().unwrap(), 1);
         let linked = store.load(&to_box.id).unwrap().unwrap();
         assert!(matches!(&linked.exit, PublicExit::Ssh(s) if s.server.as_ref() == Some(&kept.id)));
+        assert_eq!(store.load(&via.id).unwrap().unwrap().exit, via.exit);
         let other = store.load(&elsewhere.id).unwrap().unwrap();
         assert!(matches!(&other.exit, PublicExit::Ssh(s) if s.server.is_none()));
         assert_eq!(svc.link_ssh_exits().unwrap(), 0, "once is enough");

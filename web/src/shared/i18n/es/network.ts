@@ -115,6 +115,8 @@ export const esNetwork: Record<string, string> = {
   'Entry type': 'Tipo de entrada',
   'Inherit default': 'Heredar predeterminado',
   'Choose .conf…': 'Elegir .conf…',
+  'For a remote profile, paste the target server’s public host key and confirm its fingerprint.': 'Para un perfil remoto, pega la clave pública del servidor de destino y confirma su huella.',
+  'SSH jump host': 'Servidor de salto SSH',
   'SSH server': 'Servidor SSH',
   'Tor': 'Tor',
   'Tor (127.0.0.1:{port})': 'Tor (127.0.0.1:{port})',

@@ -24,7 +24,9 @@ pub(crate) const MARK_LOCK: &str = "data-format.lock";
 /// stored type changes so that an older copy would drop or misread data on
 /// rewrite: a new field it would not keep, a new enum value it cannot parse, a
 /// changed meaning. A release that changes no stored type keeps it.
-pub const DATA_FORMAT: u32 = 2;
+/// Format 3 protects the independent SSH jump key and passphrase. A format 2
+/// writer would discard them when rewriting the profile vault.
+pub const DATA_FORMAT: u32 = 3;
 
 /// A mark from before formats were numbered names the format then: 1.
 const fn first_format() -> u32 {

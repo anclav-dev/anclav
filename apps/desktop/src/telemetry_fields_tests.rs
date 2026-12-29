@@ -29,6 +29,7 @@ fn sample_ssh() -> PublicExit {
         host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey".into(),
         names: ProxyNames::Proxy,
         has_passphrase: false,
+        jump: None,
         server: None,
     }))
 }

@@ -3,13 +3,13 @@
 
 use std::fmt;
 
+use crate::AppHandle;
 use anclav_app::{ExitFor, MachineRuntime};
 use anclav_domain::{
     Credentials, Exit, ExitError, ExitPin, ParsedProxy, Proxy, ProxyKind, ProxyLine, ProxyLineError,
     ProxyNames, TorConfig, TorError, WireGuardError,
 };
 use serde::{Deserialize, Serialize};
-use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};
@@ -58,6 +58,8 @@ pub struct ExitInput {
     /// Explicitly clears any saved SSH key passphrase on update.
     #[serde(default)]
     pub clear_passphrase: bool,
+    /// Standalone bastion for an SSH exit.
+    pub jump: Option<Box<ssh_exit::JumpInput>>,
     /// Optional saved Remote Server ID whose private key and pinned host key are reused inside Rust.
     #[serde(default)]
     pub from_server_id: Option<String>,
@@ -83,6 +85,7 @@ impl fmt::Debug for ExitInput {
             .field("passphrase", &self.passphrase.as_ref().map(|_| "[redacted]"))
             .field("clear_passphrase", &self.clear_passphrase)
             .field("from_server_id", &self.from_server_id)
+            .field("jump", &self.jump.is_some())
             .finish()
     }
 }

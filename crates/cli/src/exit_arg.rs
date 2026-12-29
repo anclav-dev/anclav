@@ -62,6 +62,8 @@ pub struct ExitArgs {
     /// Explicitly trust a probed SSH host key without an interactive prompt (`TOFU`).
     #[arg(long = "trust-host-key", conflicts_with = "ssh_host_key")]
     pub trust_host_key: bool,
+    #[command(flatten)]
+    pub jump: Box<JumpArgs>,
     /// Reuse a saved remote server's endpoint, pinned host key, and SSH key (standalone or with `--exit ssh://...`).
     #[arg(long = "ssh-server", value_name = "SERVER_ID", conflicts_with_all = ["proxy", "wg"])]
     pub ssh_server: Option<String>,
@@ -69,6 +71,37 @@ pub struct ExitArgs {
     /// added with `anclav proxies add`.
     #[arg(long = "saved-proxy", value_name = "PROXY_ID", conflicts_with_all = ["exit", "proxy", "wg", "ssh_server", "tor_bridge", "password_file"])]
     pub saved_proxy: Option<String>,
+}
+
+#[derive(clap::Args, Debug, Default)]
+pub struct JumpArgs {
+    /// Reach the target through this SSH bastion (`ssh://user@host[:port]`).
+    #[arg(id = "ssh_jump", long = "ssh-jump", requires_all = ["exit", "ssh_jump_key"], conflicts_with = "ssh_server")]
+    pub endpoint: Option<String>,
+    /// Private key file for the bastion.
+    #[arg(
+        id = "ssh_jump_key",
+        long = "ssh-jump-key",
+        requires = "ssh_jump",
+        value_name = "PATH"
+    )]
+    pub key: Option<PathBuf>,
+    /// Optional passphrase file for the bastion key.
+    #[arg(
+        id = "ssh_jump_passphrase_file",
+        long = "ssh-jump-passphrase-file",
+        requires = "ssh_jump",
+        value_name = "PATH"
+    )]
+    pub passphrase_file: Option<PathBuf>,
+    /// Pinned public host key for the bastion. Otherwise confirm interactively.
+    #[arg(
+        id = "ssh_jump_host_key",
+        long = "ssh-jump-host-key",
+        requires = "ssh_jump",
+        value_name = "KEY"
+    )]
+    pub host_key: Option<String>,
 }
 
 /// Printed as `WARNING: …` when `--names host` is given.
@@ -96,7 +129,8 @@ fn parse_names(s: &str) -> Result<ProxyNames, String> {
 
 impl ExitArgs {
     fn has_ssh_companion_flags(&self) -> bool {
-        self.ssh_key.is_some()
+        self.jump.endpoint.is_some()
+            || self.ssh_key.is_some()
             || self.ssh_passphrase_file.is_some()
             || self.ssh_host_key.is_some()
             || self.trust_host_key
@@ -184,7 +218,7 @@ impl ExitArgs {
         let is_ssh = self.ssh_server.is_some() || self.exit.as_deref().is_some_and(ssh::is_ssh_exit_url);
         if !is_ssh && self.has_ssh_companion_flags() {
             bail!(
-                "--ssh-key, --ssh-passphrase-file, --ssh-host-key, and --trust-host-key require \
+                "--ssh-jump, --ssh-key, --ssh-passphrase-file, --ssh-host-key, and --trust-host-key require \
                  --exit ssh://user@host[:port] or --ssh-server <server-id>"
             );
         }
