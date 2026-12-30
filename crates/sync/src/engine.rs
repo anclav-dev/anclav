@@ -307,7 +307,8 @@ impl Engine {
             && changes == 0
             && !self.low_space
             && self.status.error.is_none()
-            && self.status.skipped == 0
+            && !self.scanner.unreadable()
+            && !self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty())
             && self.status.too_large == 0
             && self.status.clashes == 0
             && self.status.review.is_empty()

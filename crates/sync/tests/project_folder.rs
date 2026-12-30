@@ -356,3 +356,37 @@ fn restored_directory_cannot_displace_a_host_file() {
     assert_eq!(read(&p.host.join("notes")), "current");
     assert_eq!(read(&p.guest().join("notes/child")), "snapshot");
 }
+
+#[test]
+fn interrupted_restore_retries_unreadable_files_after_the_folder_returns() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut p, mut engine, conn) = synced(&[("a", "old"), ("b", "old")]);
+    engine.finished(true);
+    drop((engine, conn));
+    for name in ["a", "b"] {
+        write(&p.host.join(name), "current");
+        touch(&p.guest().join(name), 2_100_000_000);
+    }
+    let blocked = p.host.join("b");
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0)).unwrap();
+    if fs::File::open(&blocked).is_ok() {
+        return;
+    }
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut engine = Engine::new(p.project.clone());
+    Pair::settle(&mut engine, &mut p.conn());
+    assert_eq!(read(&p.guest().join("a")), "current");
+    assert_eq!(read(&p.guest().join("b")), "old");
+    engine.finished(false);
+    drop(engine);
+    let away = p.host.with_file_name("away");
+    fs::rename(&p.host, &away).unwrap();
+    let mut engine = Engine::new(p.project.clone());
+    cycles(&mut engine, &mut p.conn(), 1);
+    assert_eq!(engine.status().error, Some(Stop::FolderGone));
+    fs::rename(away, &p.host).unwrap();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o600)).unwrap();
+    Pair::settle(&mut engine, &mut p.conn());
+    assert_eq!(read(&blocked), "current");
+    assert_eq!(read(&p.guest().join("b")), "current");
+}
