@@ -160,24 +160,6 @@ fn rescan_does_not_traverse_through_symlink_ancestors() {
 }
 
 #[test]
-fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
-    let s = Scanner::new(PathBuf::new(), Ignore::with(&[]), Rules::default());
-    let mut paths = [
-        "src/api/mod.rs",
-        "src.rs",
-        "src",
-        "src",
-        "src2/lib.rs",
-        "target/x",
-    ]
-    .map(String::from)
-    .to_vec();
-    assert_eq!(s.rescan_roots(&paths), ["src", "src.rs", "src2/lib.rs"]);
-    paths.push(String::new());
-    assert_eq!(s.rescan_roots(&paths), [""]);
-}
-
-#[test]
 fn permission_changes_in_the_same_clock_tick_invalidate_the_hash_cache() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("draft");
@@ -236,4 +218,22 @@ fn a_watcher_notice_overrides_matching_metadata_even_under_a_reported_folder() {
         scanner.tree()["src/draft"].hash(),
         Some(Hash(*blake3::hash(b"new").as_bytes()))
     );
+}
+
+#[test]
+fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
+    let s = Scanner::new(PathBuf::new(), Ignore::with(&[]), Rules::default());
+    let mut paths = [
+        "src/api/mod.rs",
+        "src.rs",
+        "src",
+        "src",
+        "src2/lib.rs",
+        "target/x",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(s.rescan_roots(&paths), ["src", "src.rs", "src2/lib.rs"]);
+    paths.push(String::new());
+    assert_eq!(s.rescan_roots(&paths), [""]);
 }
