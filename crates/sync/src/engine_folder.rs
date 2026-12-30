@@ -73,7 +73,7 @@ impl Engine {
             self.stopped(Stop::FolderGone);
             return false;
         }
-        let restored = self.state.binding != self.project.binding;
+        let restored = self.state.restore_pending;
         if std::mem::take(&mut self.other) == OtherFolder::Taken || restored {
             // As at a first sync: only what both sides hold alike is agreed, so
             // nothing is deleted in the machine and what differs is a conflict.

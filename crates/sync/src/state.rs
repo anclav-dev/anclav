@@ -21,6 +21,8 @@ pub struct State {
     /// The binding this state belongs to: a project removed and added again starts
     /// from nothing, not from an old base.
     pub binding: String,
+    #[serde(default)]
+    pub restore_pending: bool,
     pub base: Tree,
     pub host_cache: BTreeMap<String, Cached>,
     /// Whether the last sync before the machine stopped finished (`None`: still
@@ -44,10 +46,12 @@ impl State {
             // and file list to recognize a replaced host folder. The engine
             // resets the base once it has verified the folder.
             .filter(|s| Project::binding_id(&s.binding) == Project::binding_id(binding));
-        saved.unwrap_or_else(|| Self {
-            binding: binding.to_owned(),
-            ..Self::default()
-        })
+        let mut state = saved.unwrap_or_default();
+        if state.binding != binding {
+            state.restore_pending = Project::binding_id(binding) != binding;
+            state.binding = binding.to_owned();
+        }
+        state
     }
 
     /// Writes the state with `cache` as the host's cache (the scanner's own, not a
@@ -56,6 +60,7 @@ impl State {
         #[derive(Serialize)]
         struct Saved<'a> {
             binding: &'a str,
+            restore_pending: bool,
             base: &'a Tree,
             host_cache: &'a BTreeMap<String, Cached>,
             last_sync_complete: Option<bool>,
@@ -71,6 +76,7 @@ impl State {
         let mut w = BufWriter::new(f);
         let saved = Saved {
             binding: &self.binding,
+            restore_pending: self.restore_pending,
             base: &self.base,
             host_cache: cache,
             last_sync_complete: self.last_sync_complete,

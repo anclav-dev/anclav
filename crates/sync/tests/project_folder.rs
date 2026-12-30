@@ -305,3 +305,54 @@ fn a_restored_file_with_a_future_timestamp_does_not_replace_the_host_version() {
         "host edit"
     );
 }
+
+#[test]
+fn restore_survives_missing_or_corrupt_state_and_blocked_restarts() {
+    for corrupt in [true, false] {
+        let (mut p, mut engine, conn) = synced(&[("notes", "current")]);
+        engine.finished(true);
+        drop((engine, conn));
+        if corrupt {
+            fs::write(&p.project.state_file, "{").unwrap();
+        } else {
+            fs::remove_file(&p.project.state_file).unwrap();
+        }
+        write(&p.guest().join("notes"), "snapshot");
+        write(&p.guest().join("guest-only"), "keep");
+        touch(&p.guest().join("notes"), 2_100_000_000);
+        p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+        for space in [false, true] {
+            let mut blocked = p.project.clone();
+            if space {
+                blocked.limits.min_free = u64::MAX;
+            } else {
+                blocked.limits.max_total = 1;
+            }
+            let mut engine = Engine::new(blocked);
+            let mut conn = p.conn();
+            cycles(&mut engine, &mut conn, 2);
+            engine.reconnected();
+            cycles(&mut engine, &mut conn, 1);
+            engine.finished(false);
+            assert_eq!(read(&p.host.join("notes")), "current");
+        }
+        Pair::settle(&mut Engine::new(p.project.clone()), &mut p.conn());
+        assert_eq!(read(&p.host.join("notes")), "current");
+        assert_eq!(read(&p.host.join("guest-only")), "keep");
+    }
+}
+
+#[test]
+fn restored_directory_cannot_displace_a_host_file() {
+    let (mut p, mut engine, conn) = synced(&[("notes", "current")]);
+    engine.finished(true);
+    drop((engine, conn));
+    fs::remove_file(p.guest().join("notes")).unwrap();
+    write(&p.guest().join("notes/child"), "snapshot");
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut engine = Engine::new(p.project.clone());
+    cycles(&mut engine, &mut p.conn(), 2);
+    assert!(matches!(engine.status().error, Some(Stop::BothChanged { .. })));
+    assert_eq!(read(&p.host.join("notes")), "current");
+    assert_eq!(read(&p.guest().join("notes/child")), "snapshot");
+}

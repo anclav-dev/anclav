@@ -246,6 +246,16 @@ impl Engine {
         if !self.folder_there() {
             return Ok(Cycle::default());
         }
+        // A directory would displace the host file before its children arrive.
+        if self.state.restore_pending {
+            for (path, entry) in self.scanner.tree() {
+                if !matches!(entry, Entry::Dir) && matches!(self.guest.get(path), Some(Entry::Dir)) {
+                    self.status.error = Some(Stop::BothChanged { path: path.clone() });
+                    return Ok(Cycle::default());
+                }
+            }
+        }
+        let only = only.filter(|_| !self.state.restore_pending);
         let (phases, agree, conflicts_settled) = self.plan(only.as_ref(), now_s);
         let changes = phases.iter().map(Vec::len).sum();
         self.status.pending = changes;
@@ -292,6 +302,21 @@ impl Engine {
             self.save();
         }
         self.report(refused, too_big);
+        // Commit the generation and its base together after a quiet pass.
+        if self.state.restore_pending
+            && changes == 0
+            && !self.low_space
+            && self.status.error.is_none()
+            && self.status.skipped == 0
+            && self.status.too_large == 0
+            && self.status.clashes == 0
+            && self.status.review.is_empty()
+        {
+            self.state.restore_pending = false;
+            self.dirty = true;
+            self.save();
+            self.state.restore_pending = self.dirty;
+        }
         Ok(Cycle {
             changes,
             refused,
@@ -345,13 +370,10 @@ impl Engine {
         let ref_path = |p: &str| sides.kind(p, EntryKind::File) == GitKind::Ref;
         let conflicts = merge::Conflicts {
             no_copy: &ref_path,
-            prefer_host: self.state.binding != self.project.binding,
+            prefer_host: self.state.restore_pending,
         };
         let mut plan =
             merge::plan_with_conflicts(base, host_tree, &self.guest, &skip, now_s, only, conflicts);
-        if conflicts.prefer_host {
-            self.state.binding.clone_from(&self.project.binding);
-        }
         self.mass.hold(&mut plan.deletes, base, Instant::now());
         self.objects
             .hold(&mut plan.deletes, &plan.files, host_tree, &self.guest);
