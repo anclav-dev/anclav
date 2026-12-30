@@ -14,7 +14,8 @@ pub(super) fn recover_before_encryption(store: &FsSnapshots, id: &ProfileId) -> 
     reject_symlink(dir)?;
     let live = dir.join(DISK_FILE);
     match fs::symlink_metadata(&live) {
-        Ok(meta) if meta.is_file() => return Ok(()),
+        Ok(meta) if meta.is_file() && meta.len() > 0 => return Ok(()),
+        Ok(meta) if meta.is_file() => {}
         Ok(_) => return Err("expected a regular file at disk.raw".into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
@@ -33,13 +34,17 @@ pub(super) fn recover_before_encryption(store: &FsSnapshots, id: &ProfileId) -> 
         if backup.is_some() || !entry.file_type()?.is_file() {
             return Err("cannot identify a single regular disk backup after snapshot restore".into());
         }
+        let file = fs::File::open(entry.path())?;
+        if file.metadata()?.len() == 0 {
+            return Err("empty disk backup after snapshot restore".into());
+        }
         backup = Some(entry.path());
     }
     if let Some(path) = backup {
         fs::rename(path, live)?;
         sync_path(dir)?;
     } else if staged || has_snapshot(&store.layout.snapshots(id))? {
-        return Err("disk.raw is missing. Restore a snapshot before encrypting this profile".into());
+        return Err("disk.raw is missing or empty. Restore a snapshot before encrypting this profile".into());
     }
     Ok(())
 }
@@ -135,6 +140,30 @@ mod tests {
         assert!(first.is_symlink());
         assert!(!profile.join(DISK_FILE).exists());
         assert_eq!(fs::read(target).unwrap(), b"two");
+    }
+
+    #[test]
+    fn empty_live_disk_recovers_once_before_container_creation() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let id = ProfileId::try_from("retry").unwrap();
+        let profile = layout.profile(&id);
+        fs::create_dir_all(&profile).unwrap();
+        let snapshots = FsSnapshots::new(layout);
+        let live = profile.join(DISK_FILE);
+        let backup = profile.join(".pre-restore-backup-1");
+        let staged = profile.join(".restore-1");
+        fs::write(&live, []).unwrap();
+        fs::write(&staged, b"older").unwrap();
+        fs::write(&backup, []).unwrap();
+        assert!(snapshots.recover_before_encryption(&id).is_err());
+        assert!(backup.exists());
+        fs::write(&backup, b"current").unwrap();
+        for _ in 0..2 {
+            snapshots.recover_before_encryption(&id).unwrap();
+            assert_eq!(fs::read(&live).unwrap(), b"current");
+            assert_eq!(fs::read(&staged).unwrap(), b"older");
+        }
     }
 
     #[test]

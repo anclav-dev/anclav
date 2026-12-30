@@ -269,7 +269,7 @@ impl SnapshotStore for FsSnapshots {
         let has_live = has_any_live_disk(&profile_dir);
         purge_matching_entries(
             &profile_dir,
-            |n| n.starts_with(".restore-") || (has_live && n.starts_with(BACKUP_PREFIX)),
+            |n| has_live && (n.starts_with(".restore-") || n.starts_with(BACKUP_PREFIX)),
             &mut errors,
         )?;
         if errors.is_empty() {
@@ -294,22 +294,32 @@ pub(crate) fn undo_interrupted_restore(profile_dir: &Path) -> io::Result<bool> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
-    let newest = entries
-        .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|n| n.starts_with(BACKUP_PREFIX))
-        })
-        .filter_map(|e| {
-            let meta = fs::symlink_metadata(e.path()).ok()?;
-            (!meta.file_type().is_symlink()).then(|| (meta.modified().ok(), meta.is_dir(), e.path()))
-        })
-        .max_by_key(|(modified, _, _)| *modified);
-    let Some((_, is_bundle, backup)) = newest else {
+    let mut candidate = None;
+    for entry in entries {
+        let entry = entry?;
+        if !entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(BACKUP_PREFIX.as_bytes())
+        {
+            continue;
+        }
+        let meta = fs::symlink_metadata(entry.path())?;
+        if candidate.is_some() || !(meta.is_dir() || (meta.is_file() && meta.len() > 0)) {
+            return Err(io::Error::other("cannot identify a single usable restore backup"));
+        }
+        candidate = Some((meta.is_dir(), entry.path()));
+    }
+    let Some((is_bundle, backup)) = candidate else {
         return Ok(false);
     };
     let live = profile_dir.join(if is_bundle { VAULT_BUNDLE } else { DISK_FILE });
+    match fs::symlink_metadata(&live) {
+        Ok(meta) if !is_bundle && meta.is_file() && meta.len() == 0 => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+        Ok(_) => return Err(io::Error::other("unexpected restore destination")),
+    }
     fs::rename(backup, live)?;
     sync_path(profile_dir)?;
     Ok(true)
@@ -317,7 +327,7 @@ pub(crate) fn undo_interrupted_restore(profile_dir: &Path) -> io::Result<bool> {
 
 fn has_any_live_disk(profile_dir: &Path) -> bool {
     let raw_ok = fs::symlink_metadata(profile_dir.join(DISK_FILE))
-        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file());
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file() && m.len() > 0);
     let enc_ok = fs::symlink_metadata(profile_dir.join(VAULT_BUNDLE))
         .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir());
     raw_ok || enc_ok
