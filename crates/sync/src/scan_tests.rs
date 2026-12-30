@@ -198,3 +198,29 @@ fn binary_files_are_held_for_exact_markers_across_reads() {
     assert_eq!(scanner.held(), &BTreeSet::from(["key".into(), "path".into()]));
     assert_eq!(keys(&scanner), ["partial"]);
 }
+
+#[test]
+fn marker_search_matches_byte_windows_on_binary_inputs() {
+    let rules = Rules {
+        markers: vec![String::new(), "aab".into(), "путь".into(), "longer marker".into()],
+        ..Rules::default()
+    };
+    let mut seed = 1729_u32;
+    for len in 0..512 {
+        let mut data = vec![0; len];
+        for byte in &mut data {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *byte = seed.to_be_bytes()[0];
+        }
+        let marker = rules.markers[len % rules.markers.len()].as_bytes();
+        if len >= marker.len() && len % 3 != 0 {
+            let start = (len - marker.len()) / (len % 2 + 1);
+            data[start..start + marker.len()].copy_from_slice(marker);
+        }
+        let expected = rules
+            .markers
+            .iter()
+            .any(|m| !m.is_empty() && data.windows(m.len()).any(|window| window == m.as_bytes()));
+        assert_eq!(rules.holds(&data), expected, "length {len}");
+    }
+}
