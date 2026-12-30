@@ -49,7 +49,7 @@ fn jump_checks_both_keys_and_reconnects_only_through_the_bastion() {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     let (bastion, first) = endpoint(&dir.path().join("b"), "first pass");
     let (server, target) = endpoint(&dir.path().join("t"), "second pass");
-    let work = dir.path().join("work 'dir");
+    let work = dir.path().join("work 'ключ");
     fs::create_dir(&work).unwrap();
 
     let mut jump = anclav_domain::SshJumpHost::new(
@@ -84,6 +84,10 @@ fn jump_checks_both_keys_and_reconnects_only_through_the_bastion() {
     };
     assert!(SshTunnel::start(&work, &cfg, None).is_err());
     cfg.known_hosts_line = target.known_hosts_line();
+    let long = dir.path().join("x".repeat(128));
+    fs::create_dir(&long).unwrap();
+    assert!(SshTunnel::start(&long, &cfg, None).is_err());
+    assert_eq!(fs::read_dir(long).unwrap().count(), 0);
     let mut tunnel = SshTunnel::start(&work, &cfg, None).unwrap();
     let socket = tunnel.socket().to_owned();
     let port = echo();

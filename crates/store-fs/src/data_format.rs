@@ -142,6 +142,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn upgrading_from_two_blocks_a_format_two_writer() {
+        let home = tempfile::tempdir().unwrap();
+        admit_as(home.path(), 2).unwrap();
+        admit_as(home.path(), 3).unwrap();
+        let before = files(home.path());
+        assert!(matches!(
+            admit_as(home.path(), 2),
+            Err(DataFormatError::Newer { format: 3, own: 2 })
+        ));
+        assert_eq!(before, files(home.path()));
+    }
+
+    #[test]
     fn only_a_newer_format_is_refused_and_a_deliberate_downgrade_has_a_way_out() {
         let home = tempfile::tempdir().unwrap();
         let mark = home.path().join(MARK_FILE);
