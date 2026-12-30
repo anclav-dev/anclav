@@ -24,5 +24,10 @@ fn python_discovery_can_miss_an_unreadable_test_even_with_a_passing_test_present
     assert!(p.guest().join("test_ok.py").exists());
     assert!(!p.guest().join("test_fail.py").exists());
     assert_eq!(engine.status().skipped, 2);
+    assert_eq!(engine.status().read_errors(), 1);
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o600)).unwrap();
+    Pair::settle(&mut engine, &mut p.conn());
+    assert!(p.guest().join("test_fail.py").exists());
+    assert_eq!(engine.status().read_errors(), 0);
     assert_eq!(engine.status().external_links, 1);
 }

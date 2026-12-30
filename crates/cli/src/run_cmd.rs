@@ -146,8 +146,8 @@ fn wait_for_sync(
                     reason = f.to_string();
                 }
                 Some(f) => bail!("initial project sync failed: {f}"),
-                None if sync.not_synced > sync.external_links => {
-                    let count = sync.not_synced - sync.external_links;
+                None if sync.not_synced > 0 => {
+                    let count = sync.not_synced;
                     bail!("initial project sync failed: could not read {count} project paths");
                 }
                 None if sync.pending == 0 => return Ok(None),

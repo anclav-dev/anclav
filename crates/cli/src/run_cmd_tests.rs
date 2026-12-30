@@ -327,16 +327,15 @@ fn cancellation_takes_priority_over_the_sync_deadline() {
 }
 
 #[test]
-fn read_errors_block_commands_but_external_links_do_not() {
+fn read_errors_block_commands_until_the_project_is_complete() {
     let mut sync = SyncReport {
         files: 1,
-        not_synced: 2,
-        external_links: 1,
+        not_synced: 1,
         ..SyncReport::default()
     };
     let check = |s: &SyncReport| wait_for_sync(INITIAL_SYNC_TIMEOUT, || Ok(Some(s.clone())), || None);
     assert!(check(&sync).unwrap_err().to_string().contains("could not read 1"));
-    sync.not_synced = 1;
+    sync.not_synced = 0;
     assert!(check(&sync).unwrap().is_none());
 }
 

@@ -165,6 +165,13 @@ pub struct ToReview {
     pub hash: Hash,
 }
 
+impl Status {
+    /// Older guests cannot identify external links. Treat unknown skips as errors.
+    pub fn read_errors(&self) -> usize {
+        self.skipped.saturating_sub(self.external_links)
+    }
+}
+
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.error, self.pending) {
@@ -176,7 +183,8 @@ impl fmt::Display for Status {
             (self.conflicts.len(), "conflicts"),
             (self.held.len(), "held back"),
             (self.guest_kept.len(), "kept in the machine"),
-            (self.skipped, "not synced"),
+            (self.read_errors(), "not synced"),
+            (self.external_links, "external links"),
             (self.too_large, "too large"),
             (self.clashes, "name clashes"),
             (self.kept, "kept folders"),
