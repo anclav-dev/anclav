@@ -28,6 +28,12 @@ impl Engine {
         s.mac_hooks.clone_from(&self.host_git.now.hooks);
         let (guest, base) = (&self.guest, &self.state.base);
         self.accepted.retain(|p, _| guest.get(p) != base.get(p));
+        s.external_links = self.scanner.external_link_count()
+            + if self.guest_unreadable == Some(false) {
+                self.guest_errors.len()
+            } else {
+                0
+            };
         s.skipped = self.scanner.errors().len() + self.guest_errors.len();
         s.too_large = self.marks.too_large.len();
         s.clashes = self.marks.clash.len();

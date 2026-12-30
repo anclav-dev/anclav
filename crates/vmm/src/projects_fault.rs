@@ -21,6 +21,7 @@ pub(super) fn reported(name: &str, s: &Status) -> ProjectStatus {
             guest_kept: s.guest_kept.clone(),
             guest_kept_count: s.guest_kept.len(),
             not_synced: s.skipped,
+            external_links: s.external_links,
             put_back: s.put_back,
             review_count: s.review.len(),
             to_review: s

@@ -51,6 +51,7 @@ pub struct Status {
     pub guest_kept: Vec<String>,
     /// Paths left out: unreadable, or links that point out of the project.
     pub skipped: usize,
+    pub external_links: usize,
     pub too_large: usize,
     /// Guest names the Mac would take for another (case, Unicode form).
     pub clashes: usize,

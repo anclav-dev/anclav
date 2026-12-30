@@ -24,6 +24,8 @@ mod watchdog;
 use self::watchdog::SessionWatchdog;
 use crate::ctx::Ctx;
 
+// Bound unattended runs even without a session TTL. Ten minutes allows
+// a cold scan and transfer, but is a deadline, not a throughput guarantee.
 const INITIAL_SYNC_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const SYNC_POLL: Duration = Duration::from_millis(100);
 
@@ -121,6 +123,7 @@ fn wait_for_sync(
     interrupted: impl Fn() -> Option<ExitCode>,
 ) -> Result<Option<ExitCode>> {
     let start = Instant::now();
+    let mut reason = String::from("no project report yet");
     loop {
         if let Some(code) = interrupted() {
             return Ok(Some(code));
@@ -139,15 +142,21 @@ fn wait_for_sync(
         }
         if let Some(sync) = status? {
             match sync.failure() {
-                Some(f) if matches!(f.fault, Fault::SyncUnreachable | Fault::SyncBroke) => {}
+                Some(f) if matches!(f.fault, Fault::SyncUnreachable | Fault::SyncBroke) => {
+                    reason = f.to_string();
+                }
                 Some(f) => bail!("initial project sync failed: {f}"),
+                None if sync.not_synced > sync.external_links => {
+                    let count = sync.not_synced - sync.external_links;
+                    bail!("initial project sync failed: could not read {count} project paths");
+                }
                 None if sync.pending == 0 => return Ok(None),
-                None => {}
+                None => reason = format!("{} pending changes", sync.pending),
             }
         }
         std::thread::sleep(SYNC_POLL.min(left));
     }
-    bail!("timed out waiting for the initial project sync")
+    bail!("timed out waiting for the initial project sync: {reason}")
 }
 
 /// Builds the guest shell command executed over SSH inside `guest_dir`.

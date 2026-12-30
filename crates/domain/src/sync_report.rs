@@ -37,6 +37,10 @@ pub struct SyncReport {
     pub guest_kept_count: usize,
     /// Paths left out: unreadable, or links that point out of the project.
     pub not_synced: usize,
+    /// Deliberate link exclusions included in `not_synced`.
+    /// Older reports cannot distinguish these from read failures.
+    #[serde(default)]
+    pub external_links: usize,
     /// Guest changes to files tools on the Mac run unasked: they wait for the
     /// person to look at them and accept that version.
     #[serde(default)]

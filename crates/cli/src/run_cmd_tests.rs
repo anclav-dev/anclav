@@ -309,6 +309,7 @@ fn sync_failure_or_timeout_never_counts_as_ready() {
 fn ttl_expiring_during_the_status_request_wins_over_readiness() {
     let expired = std::cell::Cell::new(false);
     let status = || {
+        std::thread::sleep(Duration::from_millis(20));
         expired.set(true);
         Ok(Some(SyncReport::default()))
     };
@@ -323,4 +324,30 @@ fn ttl_expiring_during_the_status_request_wins_over_readiness() {
 fn cancellation_takes_priority_over_the_sync_deadline() {
     let code = wait_for_sync(Duration::ZERO, || unreachable!(), || Some(ExitCode::from(130))).unwrap();
     assert_eq!(code, Some(ExitCode::from(130)));
+}
+
+#[test]
+fn read_errors_block_commands_but_external_links_do_not() {
+    let mut sync = SyncReport {
+        files: 1,
+        not_synced: 2,
+        external_links: 1,
+        ..SyncReport::default()
+    };
+    let check = |s: &SyncReport| wait_for_sync(INITIAL_SYNC_TIMEOUT, || Ok(Some(s.clone())), || None);
+    assert!(check(&sync).unwrap_err().to_string().contains("could not read 1"));
+    sync.not_synced = 1;
+    assert!(check(&sync).unwrap().is_none());
+}
+
+#[test]
+fn timeout_reports_the_last_pending_count() {
+    let status = || {
+        Ok(Some(SyncReport {
+            pending: 7,
+            ..SyncReport::default()
+        }))
+    };
+    let error = wait_for_sync(Duration::from_millis(50), status, || None).unwrap_err();
+    assert!(error.to_string().contains("7 pending changes"));
 }

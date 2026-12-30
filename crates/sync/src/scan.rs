@@ -152,6 +152,9 @@ impl Scanner {
     pub(crate) fn unreadable(&self) -> bool {
         self.seen != Folder::Same || self.errors.len() != self.external_links.len()
     }
+    pub(crate) fn external_link_count(&self) -> usize {
+        self.external_links.len()
+    }
     pub fn errors(&self) -> &BTreeSet<String> {
         &self.errors
     }
