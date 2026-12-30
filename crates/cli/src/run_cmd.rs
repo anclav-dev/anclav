@@ -6,10 +6,14 @@ use std::io::IsTerminal;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{ExitCode, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anclav_app::{ProjectOptions, ProxyStore, ServerAutoStartStore, now_unix_secs};
-use anclav_domain::{Exit, ProfileId, ProxyId, TorConfig, format_ttl, parse_ephemeral_ttl};
+use anclav_app::{
+    MachinePhase, ProjectOptions, ProxyStore, RuntimeStatus, ServerAutoStartStore, now_unix_secs,
+};
+use anclav_domain::{
+    Exit, Fault, ProfileId, ProxyId, SyncReport, TorConfig, format_ttl, parse_ephemeral_ttl,
+};
 use anclav_ssh::shell_quote;
 use anyhow::{Context, Result, bail};
 use rand::rng;
@@ -20,8 +24,8 @@ mod watchdog;
 use self::watchdog::SessionWatchdog;
 use crate::ctx::Ctx;
 
-/// Number of 100 ms guest-side checks waiting for initial project sync to create `~/work/<name>`.
-const SYNC_DIR_WAIT_STEPS: u32 = 50;
+const INITIAL_SYNC_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const SYNC_POLL: Duration = Duration::from_millis(100);
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct RunArgs {
@@ -96,21 +100,68 @@ pub(crate) fn ready_status_line(id: &ProfileId, exit: &RunExit, ttl: Option<Dura
     format!("anclav: disposable vm {id} ready ({})", parts.join(", "))
 }
 
+fn initial_sync_report(ctx: &Ctx, id: &ProfileId, name: &str) -> Result<Option<SyncReport>> {
+    let RuntimeStatus::Running { phase, projects, .. } = ctx.machines().status(id)? else {
+        bail!("disposable vm stopped during the initial project sync");
+    };
+    if matches!(phase, MachinePhase::Failed | MachinePhase::Stopping) {
+        bail!("disposable vm failed or is stopping during the initial project sync");
+    }
+    Ok(projects
+        .into_iter()
+        .find(|p| p.name == name)
+        .and_then(|p| p.report))
+}
+
+/// The guest creates the directory during the handshake, before it receives any
+/// files. Only a completed sync cycle can tell us when to launch the command.
+fn wait_for_sync(
+    timeout: Duration,
+    mut report: impl FnMut() -> Result<Option<SyncReport>>,
+    interrupted: impl Fn() -> Option<ExitCode>,
+) -> Result<Option<ExitCode>> {
+    let start = Instant::now();
+    loop {
+        if let Some(code) = interrupted() {
+            return Ok(Some(code));
+        }
+        if start.elapsed() >= timeout {
+            break;
+        }
+        let status = report();
+        if let Some(code) = interrupted() {
+            return Ok(Some(code));
+        }
+        // A status request can itself outlast the remaining wait.
+        let left = timeout.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        if let Some(sync) = status? {
+            match sync.failure() {
+                Some(f) if matches!(f.fault, Fault::SyncUnreachable | Fault::SyncBroke) => {}
+                Some(f) => bail!("initial project sync failed: {f}"),
+                None if sync.pending == 0 => return Ok(None),
+                None => {}
+            }
+        }
+        std::thread::sleep(SYNC_POLL.min(left));
+    }
+    bail!("timed out waiting for the initial project sync")
+}
+
 /// Builds the guest shell command executed over SSH inside `guest_dir`.
 pub(crate) fn build_remote_script(guest_dir: &str, command: &[String]) -> Result<String> {
     let dir = shell_quote(guest_dir)?;
-    let wait = format!(
-        "i=0; while [ ! -d {dir} ] && [ \"$i\" -lt {SYNC_DIR_WAIT_STEPS} ]; do sleep 0.1; i=$((i+1)); done; cd -- {dir}"
-    );
     if command.is_empty() {
-        Ok(format!("{wait} && exec \"${{SHELL:-/bin/bash}}\" -l"))
+        Ok(format!("cd -- {dir} && exec \"${{SHELL:-/bin/bash}}\" -l"))
     } else {
         let quoted = command
             .iter()
             .map(|a| shell_quote(a))
             .collect::<std::result::Result<Vec<_>, _>>()?
             .join(" ");
-        Ok(format!("{wait} && exec -- {quoted}"))
+        Ok(format!("cd -- {dir} && exec -- {quoted}"))
     }
 }
 
@@ -254,18 +305,18 @@ pub(crate) fn run(ctx: &Ctx, args: &RunArgs) -> Result<ExitCode> {
     ctx.start(&profile.id)?;
     guard.arm_keep(args.keep);
 
-    if let Some(code) = watchdog.exit_code_if_triggered() {
-        drop(watchdog);
-        guard.cleanup();
-        return Ok(code);
-    }
-
-    eprintln!("{}", ready_status_line(&profile.id, &run_exit, ttl, args.keep));
-
     let project = profile
         .projects
         .first()
         .context("disposable vm missing synced project")?;
+    let report = || initial_sync_report(ctx, &profile.id, project.name.as_str());
+    if let Some(code) = wait_for_sync(INITIAL_SYNC_TIMEOUT, report, || watchdog.exit_code_if_triggered())? {
+        drop(watchdog);
+        guard.cleanup();
+        return Ok(code);
+    }
+    eprintln!("{}", ready_status_line(&profile.id, &run_exit, ttl, args.keep));
+
     let guest_dir = project.guest_path(profile.device.user.as_str());
     let remote_script = build_remote_script(&guest_dir, &args.command)?;
     let force_tty = args.command.is_empty() && std::io::stdin().is_terminal();

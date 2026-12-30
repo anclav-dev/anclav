@@ -221,3 +221,106 @@ fn run_rejects_invalid_ttl_before_creating_profile() {
     assert!(err.to_string().contains("at least 1m"), "{err}");
     assert!(ctx.profile_service().list().unwrap().is_empty());
 }
+
+#[test]
+fn command_waits_for_the_first_complete_sync_even_when_the_directory_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let test = dir.path().join("test_build.py");
+    let script = build_remote_script(
+        dir.path().to_str().unwrap(),
+        &["test".into(), "-f".into(), "test_build.py".into()],
+    )
+    .unwrap();
+    let mut reports = [
+        None,
+        Some(SyncReport {
+            pending: 1,
+            ..SyncReport::default()
+        }),
+        Some(SyncReport {
+            files: 1,
+            ..SyncReport::default()
+        }),
+    ]
+    .into_iter();
+    let report = || -> Result<Option<SyncReport>> {
+        let next = reports.next().unwrap();
+        if next.as_ref().is_some_and(|s| s.files == 1) {
+            std::fs::write(&test, "test suite")?;
+        }
+        Ok(next)
+    };
+    assert!(
+        wait_for_sync(INITIAL_SYNC_TIMEOUT, report, || None)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        std::process::Command::new("bash")
+            .args(["-c", &script])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn sync_wait_accepts_an_empty_project_and_retries_a_broken_connection() {
+    let mut reports = [
+        SyncReport {
+            fault: Some(Fault::SyncBroke),
+            ..SyncReport::default()
+        },
+        SyncReport::default(),
+    ]
+    .into_iter();
+    let result = wait_for_sync(
+        INITIAL_SYNC_TIMEOUT,
+        || Ok(Some(reports.next().unwrap())),
+        || None,
+    );
+    assert!(result.unwrap().is_none());
+    assert!(reports.next().is_none());
+}
+
+#[test]
+fn sync_failure_or_timeout_never_counts_as_ready() {
+    let failed = SyncReport {
+        error: Some("no disk space".to_owned()),
+        ..SyncReport::default()
+    };
+    let err = wait_for_sync(INITIAL_SYNC_TIMEOUT, || Ok(Some(failed.clone())), || None).unwrap_err();
+    assert!(err.to_string().contains("no disk space"));
+    let err = wait_for_sync(Duration::ZERO, || Ok(None), || None).unwrap_err();
+    assert!(err.to_string().contains("timed out"));
+    let timeout = Duration::from_millis(10);
+    let late = wait_for_sync(
+        timeout,
+        || {
+            std::thread::sleep(timeout);
+            Ok(Some(SyncReport::default()))
+        },
+        || None,
+    );
+    assert!(late.unwrap_err().to_string().contains("timed out"));
+}
+
+#[test]
+fn ttl_expiring_during_the_status_request_wins_over_readiness() {
+    let expired = std::cell::Cell::new(false);
+    let status = || {
+        expired.set(true);
+        Ok(Some(SyncReport::default()))
+    };
+    let code = wait_for_sync(INITIAL_SYNC_TIMEOUT, status, || {
+        expired.get().then_some(ExitCode::from(124))
+    })
+    .unwrap();
+    assert_eq!(code, Some(ExitCode::from(124)));
+}
+
+#[test]
+fn cancellation_takes_priority_over_the_sync_deadline() {
+    let code = wait_for_sync(Duration::ZERO, || unreachable!(), || Some(ExitCode::from(130))).unwrap();
+    assert_eq!(code, Some(ExitCode::from(130)));
+}

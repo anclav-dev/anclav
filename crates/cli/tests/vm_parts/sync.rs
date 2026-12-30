@@ -103,6 +103,26 @@ fn nothing_git_runs_comes_back(e: &Anclav, host: &Path) {
     wait_for(&host.join(".gitmodules"), "[submodule]");
 }
 
+fn populate(host: &Path) {
+    for i in 0..FILES {
+        let sub = host.join(format!("src/d{:02}", i / 100));
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(format!("f{i}.txt")), format!("file {i}\n")).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "boots a VM; run with cargo xtask vm-test"]
+fn run_sees_the_whole_project_on_its_first_command() {
+    let _one = one_vm();
+    let e = Anclav::new("Run Test", "run-test", &[]);
+    let dir = tempfile::tempdir().unwrap();
+    let host = dir.path().canonicalize().unwrap().join("app");
+    populate(&host);
+    let output = e.ok(&["run", host.to_str().unwrap(), "--", "find", "src", "-type", "f"]);
+    assert_eq!(output.lines().count(), FILES);
+}
+
 #[test]
 #[ignore = "boots a VM; run with cargo xtask vm-test"]
 fn a_project_syncs_both_ways_and_keeps_the_host_out() {
@@ -110,11 +130,7 @@ fn a_project_syncs_both_ways_and_keeps_the_host_out() {
     let e = Anclav::new("Sync Test", "sync-test", &[]);
     let dir = tempfile::tempdir().unwrap();
     let host = dir.path().canonicalize().unwrap().join("app");
-    for i in 0..FILES {
-        let sub = host.join(format!("src/d{:02}", i / 100));
-        fs::create_dir_all(&sub).unwrap();
-        fs::write(sub.join(format!("f{i}.txt")), format!("file {i}\n")).unwrap();
-    }
+    populate(&host);
     let host_path = host.to_string_lossy().into_owned();
     fs::create_dir_all(host.join(".git")).unwrap();
     fs::write(
