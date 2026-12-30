@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 use crate::bundle_crypto::{AeadChunkReader, AeadChunkWriter, BundleHeader, KdfParams, derive_key};
 use crate::bundle_stream::{
     EntryCompression, EntryKind, MAX_DISK_BYTES, MAX_MANIFEST_BYTES, MAX_PROFILE_BYTES, MAX_SECRETS_BYTES,
-    read_entry_kind, read_entry_to_vec, write_bytes_entry, write_end_marker, write_file_entry,
+    read_entry_kind, read_entry_to_vec, write_bytes_entry, write_end_marker,
 };
 use crate::disks::{DISK_FILE, allocated_bytes};
 use crate::json;
@@ -316,17 +316,7 @@ impl FsBundles {
 
         // Optional Entry 3: disk.raw (streamed directly from disk without buffering in RAM).
         if req.include_disk {
-            let disk_path = self.layout.profile(req.profile_id).join(DISK_FILE);
-            let mut disk_file = open_no_follow_read(&disk_path)?;
-            let meta = disk_file.metadata()?;
-            if !meta.is_file() {
-                return Err(boxed(BundleError::InvalidFormat));
-            }
-            let expected_len = meta.len();
-            if expected_len > MAX_DISK_BYTES {
-                return Err(boxed(BundleError::TooLarge));
-            }
-            write_file_entry(&mut aead, EntryKind::Disk, &mut disk_file, expected_len)?;
+            self.write_disk_entry(&mut aead, req.profile_id, req.manifest)?;
         }
 
         write_end_marker(&mut aead)?;

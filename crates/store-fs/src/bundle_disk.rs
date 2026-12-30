@@ -1,13 +1,17 @@
-//! Staging a sparse disk from an untrusted profile bundle.
+//! Export and staging of profile bundle disks.
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 
-use anclav_domain::BundleError;
+use anclav_domain::{BundleError, BundleManifest, ProfileId};
 
-use super::{FsBundles, PortResult, STAGED_DISK_PREFIX, StagedDiskFile, boxed, unique_temp_path};
-use crate::bundle_stream::{StreamError, read_entry_to_sparse_file};
-use crate::disks::{FREE_SPACE_HEADROOM_BYTES, MIB};
+use super::{
+    FsBundles, PortResult, STAGED_DISK_PREFIX, StagedDiskFile, boxed, open_no_follow_read, unique_temp_path,
+};
+use crate::bundle_stream::{
+    EntryKind, MAX_DISK_BYTES, StreamError, read_entry_to_sparse_file, write_file_entry,
+};
+use crate::disks::{DISK_FILE, FREE_SPACE_HEADROOM_BYTES, MIB};
 use crate::json;
 
 pub(super) fn available_bytes(file: &File) -> io::Result<u64> {
@@ -24,6 +28,34 @@ fn write_budget(free: u64) -> io::Result<u64> {
 }
 
 impl FsBundles {
+    pub(super) fn write_disk_entry(
+        &self,
+        writer: &mut impl io::Write,
+        id: &ProfileId,
+        manifest: &BundleManifest,
+    ) -> PortResult<()> {
+        let disk_path = self.layout.profile(id).join(DISK_FILE);
+        let mut disk_file = open_no_follow_read(&disk_path)?;
+        let meta = disk_file.metadata()?;
+        if !meta.is_file() {
+            return Err(boxed(BundleError::InvalidFormat));
+        }
+        let expected_len = manifest.disk_logical_bytes;
+        if expected_len > MAX_DISK_BYTES || meta.len() > MAX_DISK_BYTES {
+            return Err(boxed(BundleError::TooLarge));
+        }
+        let check_size = |len| {
+            if len != expected_len {
+                return Err(io::Error::other("disk size changed during export"));
+            }
+            Ok(())
+        };
+        check_size(meta.len())?;
+        write_file_entry(writer, EntryKind::Disk, &mut disk_file, expected_len)?;
+        check_size(disk_file.metadata()?.len())?;
+        Ok(())
+    }
+
     pub(super) fn unpack_disk_entry(
         &self,
         reader: &mut impl io::Read,

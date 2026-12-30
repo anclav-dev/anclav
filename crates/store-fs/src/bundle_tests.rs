@@ -365,3 +365,6 @@ fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones(
 
 #[path = "bundle_disk_tests.rs"]
 mod disk;
+
+#[path = "bundle_export_tests.rs"]
+mod export;
