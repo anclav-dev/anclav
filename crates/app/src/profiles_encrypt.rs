@@ -57,16 +57,17 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             return Err(AppError::Running(id.clone()));
         }
         crypt.available()?;
-        // A container of a profile not encrypted yet is what an encryption cut
-        // short (Ctrl+C, a quit, a crash) left, maybe still attached with part
-        // of the disk: this run starts over from the plain disk, which that
-        // run never touched.
-        drop_interrupted_container(id, crypt)?;
         // Once the new container exists, snapshot cleanup treats it as a live
         // disk and can discard the only copy of the old one.
         snapshots
             .recover_before_encryption(id)
             .step("recover the disk before encryption")?;
+
+        // A container of a profile not encrypted yet is what an encryption cut
+        // short (Ctrl+C, a quit, a crash) left, maybe still attached with part
+        // of the disk: this run starts over from the plain disk, which that
+        // run never touched.
+        drop_interrupted_container(id, crypt)?;
 
         // Kept with the profile before any key is: a run cut short leaves its
         // key where the next run finds (and replaces) it, never an orphan.

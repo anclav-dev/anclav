@@ -249,12 +249,14 @@ fn failed_restore_recovery_stops_encryption_before_container_creation() {
     let plain = snap_meta("s-1000-aaaaaaaa", false);
     snapshots.seed(&p.id, plain.clone());
     snapshots.seed_stale(&p.id, ".pre-restore-backup-1");
+    crypt.mounted.borrow_mut().insert(p.id.clone());
 
     let err = profiles
         .encrypt_local_profile(&p.id, &runtime, &disks, &crypt, &snapshots)
         .unwrap_err();
     assert!(err.to_string().contains("ambiguous disk backup"), "{err}");
     assert!(!crypt.created.get());
+    assert!(crypt.is_mounted(&p.id));
     assert_eq!(store.load(&p.id).unwrap().as_ref(), Some(&p));
     assert_eq!(snapshots.list(&p.id).unwrap(), vec![plain]);
     assert!(snapshots.stale_temp_dirs.borrow().contains_key(&p.id));
