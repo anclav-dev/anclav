@@ -190,3 +190,72 @@ fn a_removed_projects_folder_ages_out_and_goes_when_empty() {
     age_out_all(d.path());
     assert!(later.exists(), "not swept again at once");
 }
+
+#[test]
+fn recovery_charges_follow_eviction_and_manual_cleanup_inside_a_batch() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("r");
+    let old = old_batch(&dir, 48, 4096);
+    let recent = old_batch(&dir, 1, 4096);
+    let manual = dir.join(&recent).join("other");
+    file(&manual, 4096);
+    let recovery = Recovery::with_budget(dir.clone(), 3 * ENTRY_MIN_BYTES, 0);
+    let source = d.path().join("source");
+    file(&source, 1);
+
+    // The first incoming file evicts just the old batch. A second cannot fit.
+    recovery.keep(&source, "first").unwrap();
+    assert!(!dir.join(old).exists());
+    assert!(recovery.keep(&source, "second").is_err());
+    fs::remove_file(manual).unwrap();
+    *recovery.measured.lock().unwrap() = Instant::now().checked_sub(MEASURE_AGAIN_AFTER).unwrap();
+    recovery.keep(&source, "second").unwrap();
+    assert!(recovery.keep(&source, "third").is_err());
+    assert!(dir.join(recent).join("old").exists());
+    let used = recovery.lock().used;
+    assert_eq!((used.entries, used.bytes), (3, 3 * ENTRY_MIN_BYTES));
+}
+
+#[test]
+fn failed_placement_does_not_consume_the_last_slot() {
+    let d = tempfile::tempdir().unwrap();
+    let recovery = Recovery::with_budget(d.path().join("r"), ENTRY_MIN_BYTES, 0);
+    let source = d.path().join("source");
+    file(&source, 1);
+    let failed = recovery.put(&source, "failed", |_, _| Err(io::Error::other("copy failed")));
+    assert!(failed.is_err());
+    recovery.take(&source, "saved").unwrap();
+    assert_eq!(recovery.lock().used.entries, 1);
+}
+
+#[test]
+fn a_failed_eviction_stays_charged_until_the_batch_is_gone() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("r");
+    let old = old_batch(&dir, 48, 1);
+    let recovery = Recovery::with_budget(dir.clone(), ENTRY_MIN_BYTES, 0);
+    // A regular file in place of the batch makes remove_dir_all fail even as root.
+    fs::remove_dir_all(dir.join(&old)).unwrap();
+    file(&dir.join(&old), 1);
+    let source = d.path().join("source");
+    file(&source, 1);
+    assert!(recovery.take(&source, "next").is_err());
+    assert!(source.exists());
+    assert_eq!(recovery.lock().used.entries, 1);
+    fs::remove_file(dir.join(old)).unwrap();
+    recovery.take(&source, "next").unwrap();
+    assert_eq!(recovery.lock().used.entries, 1);
+}
+
+#[test]
+fn evicting_a_saturated_batch_preserves_the_charge_for_recent_files() {
+    let d = tempfile::tempdir().unwrap();
+    let recovery = Recovery::with_budget(d.path().join("r"), ENTRY_MIN_BYTES, 0);
+    let now = now_s();
+    let mut batches = recovery.lock();
+    batches.add(utc_stamp(now - secs(GRACE) - 1), charge_of(u64::MAX));
+    batches.add(utc_stamp(now), charge_of(1));
+    drop(batches);
+    assert!(!recovery.prune(now, charge_of(1)));
+    assert_eq!(recovery.lock().used.bytes, ENTRY_MIN_BYTES);
+}

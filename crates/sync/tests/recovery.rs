@@ -72,3 +72,51 @@ fn a_guest_that_wipes_the_project_leaves_every_host_file_recoverable() {
         );
     }
 }
+
+#[test]
+#[ignore = "measures a guest rewrite with several days of recovery history"]
+fn guest_rewrites_with_recovery_history() {
+    use anclav_sync::Changes;
+    use anclav_sync::names::utc_stamp;
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap();
+    for batches in [0, 1000, 5000] {
+        let p = Pair::new();
+        let recovery = p.project.recovery_dir();
+        // One saved version per minute over the previous work days.
+        for i in 0..batches {
+            let stamp = utc_stamp(now - 2 * 86400 - i * 60);
+            write(&recovery.join(stamp).join("prior"), "history");
+        }
+        let paths: Vec<_> = (0..500).map(|i| format!("file-{i}")).collect();
+        for path in &paths {
+            write(&p.host.join(path), "original");
+        }
+        let mut engine = Engine::new(p.project.clone());
+        let mut conn = p.conn();
+        Pair::settle(&mut engine, &mut conn);
+        for path in &paths {
+            write(&p.guest().join(path), "changed by guest");
+        }
+        let changed = Changes::Paths(paths.iter().cloned().collect());
+        let start = Instant::now();
+        let cycle = engine.cycle(&mut conn, now, Changes::Nothing, changed).unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!((cycle.changes, cycle.refused), (paths.len(), 0));
+        let new_batches: Vec<_> = fs::read_dir(&recovery)
+            .unwrap()
+            .map(|b| b.unwrap().path())
+            .filter(|b| !b.join("prior").exists())
+            .collect();
+        for path in &paths {
+            assert_eq!(read(&p.host.join(path)), "changed by guest");
+            assert!(
+                new_batches
+                    .iter()
+                    .any(|b| fs::read_to_string(b.join(path)).as_deref().ok() == Some("original"))
+            );
+        }
+        eprintln!("{batches} batches: {} us", elapsed.as_micros());
+    }
+}

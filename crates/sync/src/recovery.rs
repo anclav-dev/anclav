@@ -81,6 +81,21 @@ impl Charge {
     }
 }
 
+/// Keep the total and the per-batch charges under the same lock. A guest
+/// rewrite checks the budget once per file, even when nothing needs pruning.
+#[derive(Debug, Default)]
+struct Batches {
+    by_name: BTreeMap<String, Charge>,
+    used: Charge,
+}
+
+impl Batches {
+    fn add(&mut self, name: String, charge: Charge) {
+        self.by_name.entry(name).or_default().add(charge);
+        self.used.add(charge);
+    }
+}
+
 /// A project's recovery folder.
 #[derive(Debug)]
 pub struct Recovery {
@@ -88,9 +103,8 @@ pub struct Recovery {
     budget: u64,
     /// Free space the folder's volume keeps when a file is copied in.
     min_free: u64,
-    /// Every batch by name (so by time) with what it holds: measured at open,
-    /// and again when full ([`MEASURE_AGAIN_AFTER`]).
-    batches: Mutex<BTreeMap<String, Charge>>,
+    /// Measured at open and again when full ([`MEASURE_AGAIN_AFTER`]).
+    batches: Mutex<Batches>,
     /// When every batch was last measured.
     measured: Mutex<Instant>,
 }
@@ -141,13 +155,11 @@ impl Recovery {
     }
 
     pub fn with_budget(dir: PathBuf, budget: u64, min_free: u64) -> Self {
-        let batches = batch_names(&dir)
-            .into_iter()
-            .map(|name| {
-                let charge = measure(&dir.join(&name));
-                (name, charge)
-            })
-            .collect();
+        let mut batches = Batches::default();
+        for name in batch_names(&dir) {
+            let charge = measure(&dir.join(&name));
+            batches.add(name, charge);
+        }
         let recovery = Self {
             dir,
             budget,
@@ -237,7 +249,7 @@ impl Recovery {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),
                 Ok(()) => {
-                    self.lock().entry(batch).or_default().add(charge);
+                    self.lock().add(batch, charge);
                     return Ok(());
                 }
             }
@@ -256,21 +268,26 @@ impl Recovery {
         }
         drop(measured);
         let mut batches = self.lock();
-        batches.retain(|name, _| names.contains(name));
-        if all {
-            for (name, charge) in batches.iter_mut() {
+        let mut used = Charge::default();
+        batches.by_name.retain(|name, charge| {
+            if !names.contains(name) {
+                return false;
+            }
+            if all {
                 *charge = measure(&self.dir.join(name));
             }
-        }
+            used.add(*charge);
+            true
+        });
+        batches.used = used;
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Charge>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Batches> {
         self.batches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Removes batches older than [`RECOVERY_MAX_AGE`] and, when `incoming` would
-    /// not fit, the oldest ones older than [`GRACE`] until it fits with room to
-    /// spare. Batch names sort by time: nothing is walked. Whether it fits.
+    /// Drop expired batches and, if needed, the oldest past [`GRACE`].
+    /// Returns whether `incoming` fits.
     fn prune(&self, now: i64, incoming: Charge) -> bool {
         let expired = utc_stamp(now.saturating_sub(secs(RECOVERY_MAX_AGE)));
         let settled = utc_stamp(now.saturating_sub(secs(GRACE)));
@@ -279,14 +296,16 @@ impl Recovery {
             ENTRIES_MAX / 100 * LOW_WATER_PERCENT,
         );
         let mut batches = self.lock();
-        let mut used = incoming;
-        for c in batches.values() {
-            used.add(*c);
-        }
+        let mut used = batches.used;
+        used.add(incoming);
         let mut making_room = used.above(self.budget, ENTRIES_MAX);
+        // Below budget only expired batches can go. Stop at the first
+        // unexpired one instead of copying days of names for every file.
+        let cutoff = if making_room { &settled } else { &expired };
         let old: Vec<String> = batches
+            .by_name
             .keys()
-            .take_while(|name| name.as_str() < settled.as_str())
+            .take_while(|name| name.as_str() < cutoff.as_str())
             .cloned()
             .collect();
         for name in old {
@@ -298,8 +317,19 @@ impl Recovery {
                 Ok(()) => true,
                 Err(e) => e.kind() == io::ErrorKind::NotFound,
             };
-            if removed && let Some(c) = batches.remove(&name) {
-                used.sub(c);
+            if removed && let Some(c) = batches.by_name.remove(&name) {
+                // Subtraction cannot recover the excess lost to saturation.
+                if batches.used.bytes == u64::MAX || batches.used.entries == u64::MAX {
+                    let mut total = Charge::default();
+                    for charge in batches.by_name.values() {
+                        total.add(*charge);
+                    }
+                    batches.used = total;
+                } else {
+                    batches.used.sub(c);
+                }
+                used = batches.used;
+                used.add(incoming);
             }
             making_room = making_room && used.above(low_bytes, low_entries);
         }
