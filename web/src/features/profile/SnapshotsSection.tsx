@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CameraIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 
-import { api, type ProfileDetail, type SnapshotView } from '~/shared/api'
+import { api, CoreError, type ProfileDetail, type SnapshotView } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { INLINE_PAGE_SIZE, clampPage, slicePage } from '~/shared/lib/pagination'
 import { beginWork } from '~/shared/machine-work'
@@ -90,7 +90,7 @@ function SnapshotRow({ snap, running, transitioning, mismatch, busy, restoringTh
         <div className="truncate text-sm font-medium text-foreground">
           <VisibleText text={snap.name} />
         </div>
-        <Hint align="start" text={t('When it was taken, and the space it takes')}>
+        <Hint align="start" text={t('When it was taken, and the space it takes') + ' · ' + snap.id}>
           <div className="text-xs text-muted-foreground tabular-nums">{facts}</div>
         </Hint>
         {mismatch ? (
@@ -173,17 +173,9 @@ type SnapshotsSettled =
   | { id: string; items: SnapshotView[] }
   | { id: string; error: unknown }
 
-function useSnapshotActions(
-  profile: ProfileDetail,
-  running: boolean,
-  transitioning: boolean,
-  onChange: (p: ProfileDetail) => void,
-  onCreated: () => void,
-) {
+function useSnapshotList(profile: ProfileDetail) {
   const [loaded, setLoaded] = useState<SnapshotsSettled | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [label, setLabel] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
   const aliveRef = useRef(true)
 
   useEffect(() => {
@@ -203,6 +195,21 @@ function useSnapshotActions(
     setLoaded(null)
     setAttempt(n => n + 1)
   }
+
+  return { loaded, setLoaded, retry, aliveRef }
+}
+
+function useSnapshotActions(
+  profile: ProfileDetail,
+  running: boolean,
+  transitioning: boolean,
+  onChange: (p: ProfileDetail) => void,
+  onCreated: () => void,
+) {
+  const { loaded, setLoaded, retry, aliveRef } = useSnapshotList(profile)
+  const [recovery, setRecovery] = useState<{ id: string; snap: SnapshotView } | null>(null)
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
 
   const syncAfterMutation = (id: string) => {
     refreshProfiles()
@@ -244,7 +251,7 @@ function useSnapshotActions(
     }
   }
 
-  const restore = async (snap: SnapshotView) => {
+  const restore = async (snap: SnapshotView, withBackup = false) => {
     if (transitioning || busy !== null || snap.encrypted !== profile.encrypted) return
     const id = profile.id
     const wasRunning = running
@@ -252,12 +259,24 @@ function useSnapshotActions(
     const endWork = beginWork(id)
     try {
       if (wasRunning) await stopMachineAndWait(id)
-      await api.restoreSnapshot(id, snap.id)
+      await api.restoreSnapshot(id, snap.id, withBackup)
       syncAfterMutation(id)
-      if (aliveRef.current) showToast(t('Snapshot restored'), 'success')
+      if (aliveRef.current) {
+        const message = withBackup ? t('Snapshot restored. The previous disk is in the snapshot list.') : t('Snapshot restored')
+        showToast(message, 'success')
+      }
     } catch (error: unknown) {
-      if (aliveRef.current) showError(error)
+      if (!aliveRef.current) return
+      if (!withBackup && error instanceof CoreError && error.code === 'snapshot' && error.params.why === 'backupRequired') {
+        setRecovery({ id, snap })
+      } else {
+        showError(error)
+      }
     } finally {
+      if (withBackup && aliveRef.current) {
+        onCreated()
+        retry()
+      }
       endWork()
       if (aliveRef.current) setBusy(null)
     }
@@ -283,7 +302,10 @@ function useSnapshotActions(
   const current = loaded?.id === profile.id ? loaded : null
   const snapshots = current && 'items' in current ? current.items : null
   const loadError = current && 'error' in current ? current.error : null
-  return { snapshots, loadError, retry, label, setLabel, busy, take, restore, remove }
+  return {
+    snapshots, loadError, retry, label, setLabel, busy, take, restore, remove,
+    recovery: recovery?.id === profile.id ? recovery.snap : null, closeRecovery: () => setRecovery(null),
+  }
 }
 
 export function SnapshotsSection({ profile, onChange }: {
@@ -300,9 +322,9 @@ export function SnapshotsSection({ profile, onChange }: {
   }
   const running = profile.state === 'running'
   const transitioning = profile.state === 'starting' || profile.state === 'stopping'
-  const { snapshots, loadError, retry, label, setLabel, busy, take, restore, remove } = useSnapshotActions(
-    profile, running, transitioning, onChange, () => setPage(1),
-  )
+  const {
+    snapshots, loadError, retry, label, setLabel, busy, take, restore, remove, recovery, closeRecovery,
+  } = useSnapshotActions(profile, running, transitioning, onChange, () => setPage(1))
   const sliced = snapshots ? slicePage(snapshots, page, INLINE_PAGE_SIZE) : null
   if (snapshots && snapshots.length > 0 && sliced && page !== sliced.page) {
     setPage(sliced.page)
@@ -348,6 +370,20 @@ export function SnapshotsSection({ profile, onChange }: {
             onPage={next => setPage(clampPage(next, sliced.totalPages))} />
         </>
       )}
+      <ConfirmDialog
+        open={recovery !== null}
+        title={t('Back up the current disk first?')}
+        action={t('Back up and restore')}
+        discouraged
+        onClose={closeRecovery}
+        onConfirm={() => { if (recovery) void restore(recovery, true) }}
+      >
+        {recovery && (
+          <VisibleText text={t('The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.', {
+            name: recovery.name,
+          })} />
+        )}
+      </ConfirmDialog>
       <SnapshotDialogs
         restoring={restoring}
         running={running}

@@ -14,7 +14,7 @@ export type SnapshotsApi = {
   /** Takes an instant APFS CoW snapshot of a stopped local profile's disk. */
   createSnapshot(id: string, name?: string | null): Promise<SnapshotView>
   /** Crash-safely restores a stopped local profile's disk to `snapshotId`. */
-  restoreSnapshot(id: string, snapshotId: string): Promise<SnapshotView>
+  restoreSnapshot(id: string, snapshotId: string, withBackup?: boolean): Promise<SnapshotView>
   /** Deletes a saved disk snapshot. */
   deleteSnapshot(id: string, snapshotId: string): Promise<void>
 }

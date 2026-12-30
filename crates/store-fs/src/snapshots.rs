@@ -124,7 +124,12 @@ impl SnapshotStore for FsSnapshots {
         let root = self.layout.snapshots(id);
         reject_symlink(&root)?;
         let snap_dir = root.join(snapshot_id.as_str());
-        read_snapshot_meta(&snap_dir, snapshot_id)
+        let meta = read_snapshot_meta(&snap_dir, snapshot_id)?;
+        if let Some(raw) = meta.as_ref().filter(|m| !m.encrypted) {
+            // Reject known damage before creating a backup. Recheck when copying.
+            clone::check_disk_len(&snap_dir.join(DISK_FILE), raw.logical_bytes)?;
+        }
+        Ok(meta)
     }
 
     fn has_disk(&self, id: &ProfileId, encrypted: bool) -> Result<bool> {
@@ -168,12 +173,13 @@ impl SnapshotStore for FsSnapshots {
 
         let result: Result<SnapshotMeta> = (|| {
             let dst_payload = staging.join(Self::payload_name(encrypted));
-            let size_bytes = if encrypted {
+            let (size_bytes, logical_bytes) = if encrypted {
                 cow_clone_bundle(&live, &dst_payload)?;
-                bundle_allocated_bytes(&dst_payload)?
+                (bundle_allocated_bytes(&dst_payload)?, None)
             } else {
-                cow_clone_file(&live, &dst_payload)?;
-                allocated_bytes(&fs::symlink_metadata(&dst_payload)?)
+                let len = fs::symlink_metadata(&live)?.len();
+                let copied = clone::clone_raw_disk(&live, &dst_payload, len)?;
+                (allocated_bytes(&copied), Some(len))
             };
             let meta = SnapshotMeta {
                 id: snapshot_id.clone(),
@@ -181,6 +187,7 @@ impl SnapshotStore for FsSnapshots {
                 created_at_secs,
                 encrypted,
                 size_bytes,
+                logical_bytes,
             };
             let meta_path = staging.join(META_FILE);
             json::write(&meta_path, &meta)?;
@@ -197,7 +204,13 @@ impl SnapshotStore for FsSnapshots {
         result
     }
 
-    fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> Result<()> {
+    fn restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        backup: Option<&SnapshotMeta>,
+    ) -> Result<()> {
         let profile_dir = self.layout.profile(id);
         reject_symlink(&profile_dir)?;
         let snapshots_root = self.layout.snapshots(id);
@@ -214,9 +227,21 @@ impl SnapshotStore for FsSnapshots {
         let clone_res = if encrypted {
             cow_clone_bundle(&snap_payload, &staged)
         } else {
-            cow_clone_file(&snap_payload, &staged)
+            let meta = read_snapshot_meta(&snap_dir, snapshot_id)?
+                .filter(|m| !m.encrypted)
+                .ok_or("missing or invalid disk snapshot metadata")?;
+            match meta.logical_bytes {
+                Some(len) => clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ()),
+                None => clone::clone_legacy_disk(&snap_payload, &staged, &live, backup),
+            }
         };
         if let Err(err) = clone_res {
+            remove_path_best_effort(&staged);
+            return Err(err);
+        }
+        if let Some(saved) = backup
+            && let Err(err) = clone::verify_backup(&snapshots_root, &live, saved)
+        {
             remove_path_best_effort(&staged);
             return Err(err);
         }

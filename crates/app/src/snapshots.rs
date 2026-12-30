@@ -69,13 +69,23 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         if self.crypt.is_mounted(id) {
             return Err(AppError::Snapshot(SnapshotError::ContainerMounted));
         }
+        self.create_locked(id, profile.encrypted, name, created_at_secs)
+    }
+
+    fn create_locked(
+        &self,
+        id: &ProfileId,
+        encrypted: bool,
+        name: Option<&str>,
+        created_at_secs: u64,
+    ) -> Result<SnapshotMeta, AppError> {
         let label = match name {
             Some(raw) => validate_snapshot_name(raw)?,
             None => default_snapshot_name(created_at_secs),
         };
         if !self
             .snapshots
-            .has_disk(id, profile.encrypted)
+            .has_disk(id, encrypted)
             .step("check profile disk")?
         {
             return Err(AppError::Snapshot(SnapshotError::NoDisk));
@@ -92,12 +102,24 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
             snapshot_id = SnapshotId::generate(created_at_secs, &mut rng);
         }
         self.snapshots
-            .create(id, &snapshot_id, &label, created_at_secs, profile.encrypted)
+            .create(id, &snapshot_id, &label, created_at_secs, encrypted)
             .step("create snapshot")
     }
 
     /// Crash-safely restores a stopped local profile's disk to `snapshot_id`.
     pub fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId) -> Result<SnapshotMeta, AppError> {
+        self.restore_with_options(id, snapshot_id, false)
+            .map(|(restored, _)| restored)
+    }
+
+    /// Keep a normal, restorable snapshot of the current disk when requested.
+    /// Both operations share the profile lock, including the snapshot limit check.
+    pub fn restore_with_options(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        with_backup: bool,
+    ) -> Result<(SnapshotMeta, Option<SnapshotMeta>), AppError> {
         let locked = Locked::take(self.profiles, id)?;
         let profile = locked.load()?;
         if !profile.location.is_local() {
@@ -117,38 +139,56 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         if meta.encrypted != profile.encrypted {
             return Err(AppError::Snapshot(SnapshotError::EncryptionMismatch));
         }
-        // A plain snapshot leaves the host's sync base ahead of the guest.
-        // Persist the new generation first so even a crash after the swap
-        // cannot turn the rollback into edits and deletions on the host.
-        // Encrypted snapshots include the sync records inside the container.
-        let reset_sync = !profile.encrypted && !profile.projects.is_empty();
-        if reset_sync {
-            let generation = rand::random();
-            locked.update(|current| {
-                for project in &mut current.projects {
-                    project.binding =
-                        anclav_domain::Project::binding_after_restore(&project.binding, generation);
-                }
-                Ok(())
-            })?;
-        }
-        if let Err(err) = self
-            .snapshots
-            .restore(id, snapshot_id, profile.encrypted)
-            .step("restore snapshot")
-        {
+        let backup = if with_backup {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let name = format!("Before restore {snapshot_id}");
+            Some(self.create_locked(id, profile.encrypted, Some(&name), now)?)
+        } else {
+            None
+        };
+        let apply = || -> Result<(), AppError> {
+            // A plain snapshot leaves the host's sync base ahead of the guest.
+            // Persist the new generation first so even a crash after the swap
+            // cannot turn the rollback into edits and deletions on the host.
+            // Encrypted snapshots include the sync records inside the container.
+            let reset_sync = !profile.encrypted && !profile.projects.is_empty();
             if reset_sync {
-                self.profiles.save(&profile).step("restore project bindings")?;
+                let generation = rand::random();
+                locked.update(|current| {
+                    for project in &mut current.projects {
+                        project.binding =
+                            anclav_domain::Project::binding_after_restore(&project.binding, generation);
+                    }
+                    Ok(())
+                })?;
             }
-            return Err(err);
-        }
-        let mut state = self.profiles.state(id).step("read machine state")?;
-        state.applied_revision = None;
-        state.harness_permissions = None;
-        self.profiles
-            .set_state(id, &state)
-            .step("reset applied machine state")?;
-        Ok(meta)
+            if let Err(err) = self
+                .snapshots
+                .restore(id, snapshot_id, profile.encrypted, backup.as_ref())
+                .step("restore snapshot")
+            {
+                if reset_sync {
+                    self.profiles.save(&profile).step("restore project bindings")?;
+                }
+                return Err(err);
+            }
+            let mut state = self.profiles.state(id).step("read machine state")?;
+            state.applied_revision = None;
+            state.harness_permissions = None;
+            self.profiles
+                .set_state(id, &state)
+                .step("reset applied machine state")
+        };
+        apply().map_err(|error| match &backup {
+            Some(saved) => AppError::Snapshot(SnapshotError::RestoreAfterBackup {
+                id: saved.id.clone(),
+                reason: error.to_string(),
+            }),
+            None => error,
+        })?;
+        Ok((meta, backup))
     }
 
     /// Deletes `snapshot_id` for a local profile under the profile lock.

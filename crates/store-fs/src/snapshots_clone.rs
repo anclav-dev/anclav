@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anclav_app::AdapterError;
+use anclav_domain::{SnapshotError, SnapshotMeta};
 
 use crate::backup;
 use crate::json::{self, PRIVATE_DIR, PRIVATE_FILE};
@@ -164,6 +165,66 @@ pub(crate) fn sync_path(path: &Path) -> io::Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
     f.sync_all()
+}
+
+/// The backup must survive the swap and remain accessible as a normal snapshot.
+pub(super) fn verify_backup(root: &Path, live: &Path, saved: &SnapshotMeta) -> Result<()> {
+    let dir = root.join(saved.id.as_str());
+    if super::read_snapshot_meta(&dir, &saved.id)?.as_ref() != Some(saved) {
+        return Err("cannot verify the backup snapshot".into());
+    }
+    if !saved.encrypted {
+        let len = fs::symlink_metadata(dir.join(super::DISK_FILE))?.len();
+        if saved.logical_bytes != Some(len) || fs::symlink_metadata(live)?.len() != len {
+            return Err("disk size changed since the backup".into());
+        }
+    }
+    sync_path(&dir)?;
+    sync_path(root)?;
+    Ok(())
+}
+
+pub(super) fn check_disk_len(path: &Path, expected: Option<u64>) -> Result<u64> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.len() == 0 || expected.is_some_and(|len| len != meta.len()) {
+        return Err(SnapshotError::InvalidDiskSize.into());
+    }
+    Ok(meta.len())
+}
+
+/// A missing disk or an empty regular file has no data to back up.
+fn check_legacy_destination(live: &Path, backup: Option<&SnapshotMeta>) -> Result<()> {
+    match fs::symlink_metadata(live) {
+        Ok(meta) if !meta.is_file() => Err("expected a regular file for the live disk".into()),
+        Ok(meta) if meta.len() != 0 && backup.is_none() => Err(SnapshotError::BackupRequired.into()),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(super) fn clone_legacy_disk(
+    src: &Path,
+    staged: &Path,
+    live: &Path,
+    backup: Option<&SnapshotMeta>,
+) -> Result<()> {
+    let len = check_disk_len(src, None)?;
+    check_legacy_destination(live, backup)?;
+    clone_raw_disk(src, staged, len)?;
+    // The disk may have gained data while we copied the snapshot.
+    check_legacy_destination(live, backup)
+}
+
+/// Validate the copy before publishing a snapshot or replacing the live disk.
+pub(super) fn clone_raw_disk(src: &Path, dst: &Path, expected: u64) -> Result<fs::Metadata> {
+    check_disk_len(src, Some(expected))?;
+    cow_clone_file(src, dst)?;
+    let copied = fs::symlink_metadata(dst)?;
+    if !copied.is_file() || copied.len() != expected || fs::symlink_metadata(src)?.len() != expected {
+        return Err("disk size changed while copying the snapshot".into());
+    }
+    Ok(copied)
 }
 
 /// Clones a regular disk file with copy-on-write reflinks / sparse preservation
