@@ -25,6 +25,11 @@ pub trait SnapshotStore {
     fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> PortResult<()>;
     /// Removes `snapshot_id`, returning `true` if it existed and was removed.
     fn delete(&self, id: &ProfileId, snapshot_id: &SnapshotId) -> PortResult<bool>;
+    /// Under the profile lock, put the plain disk back after an interrupted restore
+    /// before encryption creates a container. Stores with atomic restores need no work.
+    fn recover_before_encryption(&self, _id: &ProfileId) -> PortResult<()> {
+        Ok(())
+    }
     /// Removes stale `.creating-*` and `.deleting-*` temp directories left under
     /// `<profile_dir>/snapshots/` from interrupted snapshot operations.
     fn purge_stale_temp_dirs(&self, id: &ProfileId) -> PortResult<()> {

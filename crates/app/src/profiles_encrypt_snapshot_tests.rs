@@ -1,7 +1,7 @@
 //! Unit tests verifying post-commit plaintext snapshot purging and cleanup warning surfacing
 //! during in-place local disk encryption (`encrypt_local_profile`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -16,6 +16,7 @@ use crate::profiles::ProfileService;
 
 #[derive(Debug, Default)]
 struct SimpleCrypt {
+    created: Cell<bool>,
     mounted: RefCell<HashSet<ProfileId>>,
 }
 
@@ -24,6 +25,7 @@ impl LocalCrypt for SimpleCrypt {
         Ok(())
     }
     fn create(&self, _: &ProfileId, _: &DiskKey, _: u32) -> Result<(), AppError> {
+        self.created.set(true);
         Ok(())
     }
     fn mount(&self, id: &ProfileId, _: &DiskKey) -> Result<PathBuf, AppError> {
@@ -50,6 +52,7 @@ impl LocalCrypt for SimpleCrypt {
 
 #[derive(Debug, Default)]
 struct TrackingSnapshots {
+    fail_recovery: bool,
     items: RefCell<HashMap<ProfileId, Vec<SnapshotMeta>>>,
     stale_temp_dirs: RefCell<HashMap<ProfileId, Vec<String>>>,
     fail_delete: RefCell<Option<String>>,
@@ -107,6 +110,13 @@ impl SnapshotStore for TrackingSnapshots {
         let before = list.len();
         list.retain(|s| &s.id != snapshot_id);
         Ok(list.len() < before)
+    }
+
+    fn recover_before_encryption(&self, _: &ProfileId) -> PortResult<()> {
+        if self.fail_recovery {
+            return Err("ambiguous disk backup".into());
+        }
+        Ok(())
     }
 
     fn purge_stale_temp_dirs(&self, id: &ProfileId) -> PortResult<()> {
@@ -219,4 +229,33 @@ fn encrypt_surfaces_disk_snapshot_and_temp_cleanup_failures_as_warnings() {
     assert!(outcome.warnings[0].contains("unencrypted disk"));
     assert!(outcome.warnings[1].contains("unencrypted snapshot"));
     assert!(outcome.warnings[2].contains("stale snapshot directories"));
+}
+
+#[test]
+fn failed_restore_recovery_stops_encryption_before_container_creation() {
+    let store = FakeStore::default();
+    let vault = FakeVault::default();
+    let disks = FakeDisks::default();
+    let runtime = FakeRuntime::on(&disks);
+    let crypt = SimpleCrypt::default();
+    let snapshots = TrackingSnapshots {
+        fail_recovery: true,
+        ..Default::default()
+    };
+    let profiles = ProfileService::new(&store, &FakeHost, &vault);
+    let p = profiles
+        .create("Interrupted", &mut StdRng::seed_from_u64(34))
+        .unwrap();
+    let plain = snap_meta("s-1000-aaaaaaaa", false);
+    snapshots.seed(&p.id, plain.clone());
+    snapshots.seed_stale(&p.id, ".pre-restore-backup-1");
+
+    let err = profiles
+        .encrypt_local_profile(&p.id, &runtime, &disks, &crypt, &snapshots)
+        .unwrap_err();
+    assert!(err.to_string().contains("ambiguous disk backup"), "{err}");
+    assert!(!crypt.created.get());
+    assert_eq!(store.load(&p.id).unwrap().as_ref(), Some(&p));
+    assert_eq!(snapshots.list(&p.id).unwrap(), vec![plain]);
+    assert!(snapshots.stale_temp_dirs.borrow().contains_key(&p.id));
 }

@@ -11,6 +11,8 @@
 
 #[path = "snapshots_clone.rs"]
 mod clone;
+#[path = "snapshots_recovery.rs"]
+mod recovery;
 
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -35,6 +37,7 @@ use crate::local_crypt::{VAULT_BUNDLE, bundle_allocated_bytes};
 
 /// Metadata file inside each committed snapshot directory.
 const META_FILE: &str = "meta.json";
+const BACKUP_PREFIX: &str = ".pre-restore-backup-";
 /// Process-wide sequence number for unique staging/backup sibling names.
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -209,7 +212,7 @@ impl SnapshotStore for FsSnapshots {
         let live = self.live_path(id, encrypted);
         let tag = unique_tag();
         let staged = profile_dir.join(format!(".restore-{}-{tag}", snapshot_id.as_str()));
-        let pre_backup = profile_dir.join(format!(".pre-restore-backup-{tag}"));
+        let pre_backup = profile_dir.join(format!("{BACKUP_PREFIX}{tag}"));
 
         let clone_res = if encrypted {
             cow_clone_bundle(&snap_payload, &staged)
@@ -247,6 +250,10 @@ impl SnapshotStore for FsSnapshots {
         Ok(true)
     }
 
+    fn recover_before_encryption(&self, id: &ProfileId) -> Result<()> {
+        recovery::recover_before_encryption(self, id)
+    }
+
     fn purge_stale_temp_dirs(&self, id: &ProfileId) -> Result<()> {
         let profile_dir = self.layout.profile(id);
         reject_symlink(&profile_dir)?;
@@ -262,7 +269,7 @@ impl SnapshotStore for FsSnapshots {
         let has_live = has_any_live_disk(&profile_dir);
         purge_matching_entries(
             &profile_dir,
-            |n| n.starts_with(".restore-") || (has_live && n.starts_with(".pre-restore-backup-")),
+            |n| n.starts_with(".restore-") || (has_live && n.starts_with(BACKUP_PREFIX)),
             &mut errors,
         )?;
         if errors.is_empty() {
@@ -292,7 +299,7 @@ pub(crate) fn undo_interrupted_restore(profile_dir: &Path) -> io::Result<bool> {
         .filter(|e| {
             e.file_name()
                 .to_str()
-                .is_some_and(|n| n.starts_with(".pre-restore-backup-"))
+                .is_some_and(|n| n.starts_with(BACKUP_PREFIX))
         })
         .filter_map(|e| {
             let meta = fs::symlink_metadata(e.path()).ok()?;
