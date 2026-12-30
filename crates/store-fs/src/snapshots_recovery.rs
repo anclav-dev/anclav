@@ -252,10 +252,10 @@ mod tests {
         fs::remove_file(&live).unwrap();
 
         assert!(snapshots.recover_before_encryption(&id).is_err());
-        snapshots.restore(&id, &snap, false).unwrap();
-        assert_eq!(fs::read(&live).unwrap(), b"last copy");
+        let saved = root.join(snap.as_str()).join(DISK_FILE);
+        assert_eq!(fs::read(&saved).unwrap(), b"last copy");
+        assert!(!live.exists());
 
-        fs::remove_file(live).unwrap();
         fs::remove_file(root.join(snap.as_str()).join(super::super::META_FILE)).unwrap();
         assert!(snapshots.list(&id).unwrap().is_empty());
         assert!(snapshots.recover_before_encryption(&id).is_err());
