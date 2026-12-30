@@ -139,6 +139,22 @@ mod tests {
     }
 
     #[test]
+    fn dense_disk_with_a_short_last_block_round_trips_without_seek_data() {
+        let src = tempfile().unwrap();
+        let mut data = vec![0x93; 2 * 1024 * 1024 + 7];
+        data[100..200].fill(0);
+        src.write_all_at(&data, 0).unwrap();
+        let len = data.len() as u64;
+        let mut wire = Vec::new();
+        write_blocks(&mut wire, &src, len, |_, pos| Ok(Some(pos))).unwrap();
+        let out = restore(&wire[1..], len).unwrap();
+        assert_eq!(out.metadata().unwrap().len(), len);
+        let mut actual = vec![0; data.len()];
+        out.read_exact_at(&mut actual, 0).unwrap();
+        assert_eq!(actual, data);
+    }
+
+    #[test]
     fn holes_cost_no_records() {
         let src = tempfile().unwrap();
         src.set_len(MIB).unwrap();
