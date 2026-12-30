@@ -32,7 +32,7 @@ fn both_sides_end_up_the_same_and_a_restart_copies_nothing_again() {
         !p.guest().join("escape").exists(),
         "a link out of the project stays"
     );
-    assert_eq!(engine.status().to_string(), "synced, not synced 1");
+    assert_eq!(engine.status().to_string(), "synced, external links 1");
     assert_eq!(engine.status().files, 2, "main.rs and run.sh");
 
     // The guest writes, the host follows; a delete and a rename go both ways.
