@@ -206,6 +206,8 @@ fn disk_decompression_is_bounded_by_approval_manifest_and_hard_limit() {
     .disk_limit();
     assert_eq!(approved, MAX_DISK_BYTES);
     for (declared, limit, expected) in [
+        (default, default, BundleError::InvalidFormat),
+        (MAX_DISK_BYTES, approved, BundleError::InvalidFormat),
         (default + 1, default, BundleError::LargeDiskConfirmationRequired),
         (1024, 1023, BundleError::LargeDiskConfirmationRequired),
         (MAX_DISK_BYTES + 1, u64::MAX, BundleError::TooLarge),
