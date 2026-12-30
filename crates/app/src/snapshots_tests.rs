@@ -383,3 +383,6 @@ fn restore_resets_applied_revision_and_harness_permissions_and_preserves_on_fail
     assert_eq!(after_ok.applied_revision, None);
     assert_eq!(after_ok.harness_permissions, None);
 }
+
+#[path = "snapshots_project_tests.rs"]
+mod projects;

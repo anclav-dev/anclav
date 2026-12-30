@@ -117,9 +117,31 @@ impl<P: ProfileStore, R: MachineRuntime, C: LocalCrypt, S: SnapshotStore> Snapsh
         if meta.encrypted != profile.encrypted {
             return Err(AppError::Snapshot(SnapshotError::EncryptionMismatch));
         }
-        self.snapshots
+        // A plain snapshot leaves the host's sync base ahead of the guest.
+        // Persist the new generation first so even a crash after the swap
+        // cannot turn the rollback into edits and deletions on the host.
+        // Encrypted snapshots include the sync records inside the container.
+        let reset_sync = !profile.encrypted && !profile.projects.is_empty();
+        if reset_sync {
+            let generation = rand::random();
+            locked.update(|current| {
+                for project in &mut current.projects {
+                    project.binding =
+                        anclav_domain::Project::binding_after_restore(&project.binding, generation);
+                }
+                Ok(())
+            })?;
+        }
+        if let Err(err) = self
+            .snapshots
             .restore(id, snapshot_id, profile.encrypted)
-            .step("restore snapshot")?;
+            .step("restore snapshot")
+        {
+            if reset_sync {
+                self.profiles.save(&profile).step("restore project bindings")?;
+            }
+            return Err(err);
+        }
         let mut state = self.profiles.state(id).step("read machine state")?;
         state.applied_revision = None;
         state.harness_permissions = None;

@@ -8,6 +8,7 @@ use std::io::{self, BufWriter, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use anclav_domain::Project;
 use serde::{Deserialize, Serialize};
 
 use crate::scan::Cached;
@@ -39,7 +40,10 @@ impl State {
         let saved = fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
-            .filter(|s| s.binding == binding);
+            // After a guest restore we still need the old folder identity
+            // and file list to recognize a replaced host folder. The engine
+            // resets the base once it has verified the folder.
+            .filter(|s| Project::binding_id(&s.binding) == Project::binding_id(binding));
         saved.unwrap_or_else(|| Self {
             binding: binding.to_owned(),
             ..Self::default()

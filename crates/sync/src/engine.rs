@@ -343,7 +343,15 @@ impl Engine {
         skip.extend(self.guest_errors.iter().cloned());
         skip.extend(self.retries.waiting(Instant::now()).cloned());
         let ref_path = |p: &str| sides.kind(p, EntryKind::File) == GitKind::Ref;
-        let mut plan = merge::plan_some(base, host_tree, &self.guest, &skip, now_s, only, &ref_path);
+        let conflicts = merge::Conflicts {
+            no_copy: &ref_path,
+            prefer_host: self.state.binding != self.project.binding,
+        };
+        let mut plan =
+            merge::plan_with_conflicts(base, host_tree, &self.guest, &skip, now_s, only, conflicts);
+        if conflicts.prefer_host {
+            self.state.binding.clone_from(&self.project.binding);
+        }
         self.mass.hold(&mut plan.deletes, base, Instant::now());
         self.objects
             .hold(&mut plan.deletes, &plan.files, host_tree, &self.guest);

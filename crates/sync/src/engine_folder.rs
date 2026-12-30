@@ -73,7 +73,8 @@ impl Engine {
             self.stopped(Stop::FolderGone);
             return false;
         }
-        if std::mem::take(&mut self.other) == OtherFolder::Taken {
+        let restored = self.state.binding != self.project.binding;
+        if std::mem::take(&mut self.other) == OtherFolder::Taken || restored {
             // As at a first sync: only what both sides hold alike is agreed, so
             // nothing is deleted in the machine and what differs is a conflict.
             let (host, guest) = (self.scanner.tree(), &self.guest);

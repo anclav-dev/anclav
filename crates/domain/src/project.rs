@@ -170,6 +170,17 @@ impl Default for SyncLimits {
 }
 
 impl Project {
+    /// Keep the host folder's identity across guest disk restores. Only the
+    /// suffix changes, even when the same snapshot is restored repeatedly.
+    pub fn binding_after_restore(binding: &str, generation: u64) -> String {
+        format!("{}:restore:{generation:016x}", Self::binding_id(binding))
+    }
+
+    /// The original folder binding, without the guest disk generation.
+    pub fn binding_id(binding: &str) -> &str {
+        binding.split_once(":restore:").map_or(binding, |(id, _)| id)
+    }
+
     pub fn new(
         name: ProjectName,
         host_path: PathBuf,
