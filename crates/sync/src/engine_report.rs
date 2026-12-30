@@ -13,6 +13,19 @@ pub(super) enum BaseStatus {
 }
 
 impl Engine {
+    pub(super) fn replace_base(&mut self, base: super::Tree) {
+        self.state.base = base;
+        self.base_status = BaseStatus::Recount;
+        self.dirty = true;
+    }
+
+    pub(super) fn forget_host_only(&mut self, path: &str) {
+        if self.state.base.remove(path).is_some() {
+            self.base_status = BaseStatus::Recount;
+            self.dirty = true;
+        }
+    }
+
     /// Content edits leave the file count and conflict names unchanged.
     pub(crate) fn record_base(&mut self, path: &str, entry: Option<Entry>) {
         if let Some(entry) = entry {
@@ -66,6 +79,14 @@ impl Engine {
                 }
             }
             self.base_status = BaseStatus::Current;
+        }
+        #[cfg(debug_assertions)]
+        {
+            debug_assert_eq!(
+                s.files,
+                base.values().filter(|e| matches!(e, Entry::File { .. })).count()
+            );
+            debug_assert!(s.conflicts.iter().eq(base.keys().filter(|p| is_conflict_copy(p))));
         }
         s.error = if too_big {
             Some(Stop::TooLarge {

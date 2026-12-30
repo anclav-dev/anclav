@@ -373,9 +373,7 @@ impl Engine {
         let dirs: Vec<Action> = plan.dirs.drain(..).chain(to_guest_dirs).collect();
         // What only the host gives is never in the base.
         for path in host_only {
-            if self.state.base.remove(&path).is_some() {
-                self.base_status = report::BaseStatus::Recount;
-            }
+            self.forget_host_only(&path);
         }
         let settled = plan.conflicts();
         let phases = vec![plan.renames, dirs, files, refs, plan.deletes, plan.copies];
