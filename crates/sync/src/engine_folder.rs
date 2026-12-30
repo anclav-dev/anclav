@@ -92,6 +92,38 @@ impl Engine {
         true
     }
 
+    pub(super) fn restore_blocked(&mut self) -> bool {
+        // A directory would displace the host file before its children arrive.
+        if self.state.restore_pending {
+            for (path, entry) in self.scanner.tree() {
+                if !matches!(entry, Entry::Dir) && matches!(self.guest.get(path), Some(Entry::Dir)) {
+                    self.status.error = Some(Stop::BothChanged { path: path.clone() });
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn finish_restore(&mut self, changes: usize) {
+        // Commit the generation and its base together after a quiet pass.
+        if self.state.restore_pending
+            && changes == 0
+            && !self.low_space
+            && self.status.error.is_none()
+            && !self.scanner.unreadable()
+            && !self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty())
+            && self.status.too_large == 0
+            && self.status.clashes == 0
+            && self.status.review.is_empty()
+        {
+            self.state.restore_pending = false;
+            self.dirty = true;
+            self.save();
+            self.state.restore_pending = self.dirty;
+        }
+    }
+
     /// The base has files, and which folder they were read from was never
     /// recorded (a state of an earlier version).
     fn unconfirmed(&self) -> bool {

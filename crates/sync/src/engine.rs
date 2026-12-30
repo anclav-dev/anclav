@@ -243,17 +243,8 @@ impl Engine {
             return Ok(Cycle::default());
         }
         let only = self.read(conn, host, guest)?;
-        if !self.folder_there() {
+        if !self.folder_there() || self.restore_blocked() {
             return Ok(Cycle::default());
-        }
-        // A directory would displace the host file before its children arrive.
-        if self.state.restore_pending {
-            for (path, entry) in self.scanner.tree() {
-                if !matches!(entry, Entry::Dir) && matches!(self.guest.get(path), Some(Entry::Dir)) {
-                    self.status.error = Some(Stop::BothChanged { path: path.clone() });
-                    return Ok(Cycle::default());
-                }
-            }
         }
         let only = only.filter(|_| !self.state.restore_pending);
         let (phases, agree, conflicts_settled) = self.plan(only.as_ref(), now_s);
@@ -302,22 +293,7 @@ impl Engine {
             self.save();
         }
         self.report(refused, too_big);
-        // Commit the generation and its base together after a quiet pass.
-        if self.state.restore_pending
-            && changes == 0
-            && !self.low_space
-            && self.status.error.is_none()
-            && !self.scanner.unreadable()
-            && !self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty())
-            && self.status.too_large == 0
-            && self.status.clashes == 0
-            && self.status.review.is_empty()
-        {
-            self.state.restore_pending = false;
-            self.dirty = true;
-            self.save();
-            self.state.restore_pending = self.dirty;
-        }
+        self.finish_restore(changes);
         Ok(Cycle {
             changes,
             refused,
