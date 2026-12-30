@@ -239,9 +239,11 @@ fn a_failed_eviction_stays_charged_until_the_batch_is_gone() {
     file(&dir.join(&old), 1);
     let source = d.path().join("source");
     file(&source, 1);
-    assert!(recovery.take(&source, "next").is_err());
-    assert!(source.exists());
-    assert_eq!(recovery.lock().used.entries, 1);
+    for _ in 0..3 {
+        assert!(recovery.take(&source, "next").is_err());
+        assert!(source.exists());
+        assert_eq!(recovery.lock().used.entries, 1);
+    }
     fs::remove_file(dir.join(old)).unwrap();
     recovery.take(&source, "next").unwrap();
     assert_eq!(recovery.lock().used.entries, 1);
@@ -258,4 +260,24 @@ fn evicting_a_saturated_batch_preserves_the_charge_for_recent_files() {
     drop(batches);
     assert!(!recovery.prune(now, charge_of(1)));
     assert_eq!(recovery.lock().used.bytes, ENTRY_MIN_BYTES);
+}
+
+#[test]
+fn aggregate_matches_a_full_count_after_generated_additions_and_evictions() {
+    let dir = tempfile::tempdir().unwrap();
+    let recovery = Recovery::with_budget(dir.path().join("history"), 64 * ENTRY_MIN_BYTES, 0);
+    let mut seed = 1729_u32;
+    for step in 0..2000 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let now = 1_800_000_000 + step * 3600;
+        let age = i64::from(seed % 200) * 3600;
+        recovery
+            .lock()
+            .add(utc_stamp(now - age), charge_of(u64::from(seed % 65536)));
+        recovery.prune(now, charge_of(1));
+        let batches = recovery.lock();
+        let bytes: u64 = batches.by_name.values().map(|c| c.bytes).sum();
+        let entries: u64 = batches.by_name.values().map(|c| c.entries).sum();
+        assert_eq!((batches.used.bytes, batches.used.entries), (bytes, entries));
+    }
 }

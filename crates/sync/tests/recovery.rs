@@ -81,12 +81,12 @@ fn guest_rewrites_with_recovery_history() {
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap();
-    for batches in [0, 1000, 5000] {
+    for batches in [0, 1000, 5000, 20000] {
         let p = Pair::new();
         let recovery = p.project.recovery_dir();
-        // One saved version per minute over the previous work days.
+        // One saved version every ten seconds over the previous work days.
         for i in 0..batches {
-            let stamp = utc_stamp(now - 2 * 86400 - i * 60);
+            let stamp = utc_stamp(now - 2 * 86400 - i * 10);
             write(&recovery.join(stamp).join("prior"), "history");
         }
         let paths: Vec<_> = (0..500).map(|i| format!("file-{i}")).collect();
