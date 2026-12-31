@@ -9,6 +9,11 @@ fn only_a_missing_opener_or_an_agents_link_is_replaced() {
     assert!(!replace_opener(&link("/run/guest-agent/system/guest-agent"), exe));
     assert!(!replace_opener(&link("/usr/bin/firefox"), exe));
     assert!(!replace_opener(&AtOpener::Other, exe));
+    assert!(is_agent_link(&link("/run/guest-agent/system/guest-agent")));
+    assert!(is_agent_link(&link("/usr/sbin/guest-agent")));
+    assert!(!is_agent_link(&link("/usr/bin/firefox")));
+    assert!(!is_agent_link(&AtOpener::Nothing));
+    assert!(!is_agent_link(&AtOpener::Other));
 }
 
 #[test]
@@ -108,6 +113,24 @@ fn the_login_banner_goes_only_while_it_is_debians_own() {
         let lower = text.to_lowercase();
         assert!(!lower.contains("anclav") && !lower.contains("enclave"));
     }
+    assert!(SSHD_LOGIN_TEXT.contains("PrintMotd no\n"));
+    assert!(SSHD_LOGIN_TEXT.contains(&format!("ForceCommand {SESSION_SHELL}\n")));
+}
+
+#[test]
+fn update_fstab_preserves_proc_hidepid_and_updates_root_uuid() {
+    let existing = "UUID=old / ext4 errors=remount-ro,discard 0 1\n\
+        proc /proc proc defaults,hidepid=invisible,gid=proc 0 0\n";
+    let updated = update_fstab(existing, "UUID=new / ext4 errors=remount-ro,discard 0 1");
+    assert_eq!(
+        updated,
+        "UUID=new / ext4 errors=remount-ro,discard 0 1\n\
+         proc /proc proc defaults,hidepid=invisible,gid=proc 0 0\n"
+    );
+    assert_eq!(
+        update_fstab("", "UUID=new / ext4 errors=remount-ro,discard 0 1"),
+        "UUID=new / ext4 errors=remount-ro,discard 0 1\n"
+    );
 }
 
 #[test]
@@ -162,6 +185,7 @@ fn each_place_gets_the_session_variables_in_its_own_form() {
         "export DISABLE_TELEMETRY=1\nexport DO_NOT_TRACK=1\n"
     );
     assert_eq!(sshd.content, "SetEnv DISABLE_TELEMETRY=1 DO_NOT_TRACK=1\n");
+    assert_eq!(sshd.mode, Some(SSHD_FILE_MODE));
     assert_eq!(systemd.content, "DISABLE_TELEMETRY=1\nDO_NOT_TRACK=1\n");
     assert_eq!(
         sudo.content,

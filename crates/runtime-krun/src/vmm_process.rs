@@ -24,7 +24,7 @@ use crate::{ExitHook, KrunRuntime, ProcessUsage, Result, process_usage};
 const SSH_MUX_SOCKET: &str = "mux";
 /// PID file written by `anclav-vmm` for a running `Exit::Ssh` tunnel (`anclav_net::SSH_EXIT_PID_FILE`).
 const SSH_EXIT_PID_FILE: &str = "ssh-exit.pid";
-const SSH_EXIT_WORK_PREFIX: &str = "ssh-exit-";
+const SSH_EXIT_WORK_PREFIXES: [&str; 2] = ["s-", "ssh-exit-"];
 const SSH_REAP_GRACE: Duration = Duration::from_millis(500);
 const SSH_REAP_POLL: Duration = Duration::from_millis(25);
 const FALLBACK_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -41,19 +41,22 @@ pub(crate) fn spawn_timeout(plan: &anclav_app::BootPlan, usual: Duration) -> Dur
     }
 }
 
-/// Whether `args` (a `ps -o args=` line) is our tunnel's `ssh -D <dir>/ssh-exit-*/s`
-/// or its `ssh-agent -a <dir>/ssh-exit-*/a`, so PID reuse never hits another
-/// profile's tunnel or the person's own `ssh -D`.
+/// Whether `args` (a `ps -o args=` line) is our tunnel's `ssh -D <dir>/s-*/s`
+/// (or legacy `ssh-exit-*/s`) or its `ssh-agent -a <dir>/s-*/a`, so PID reuse
+/// never hits another profile's tunnel or the person's own `ssh -D`.
 fn is_ssh_tunnel_args(args: &str, dir: &Path) -> bool {
     let Some(program) = args.split_whitespace().next() else {
         return false;
     };
-    let work = format!("{}/{SSH_EXIT_WORK_PREFIX}", dir.to_string_lossy());
-    match Path::new(program).file_name().and_then(|n| n.to_str()) {
-        Some("ssh") => args.contains(&format!("-D {work}")),
-        Some("ssh-agent") => args.contains(&format!("-a {work}")),
-        _ => false,
-    }
+    let dir_str = dir.to_string_lossy();
+    let flag = match Path::new(program).file_name().and_then(|n| n.to_str()) {
+        Some("ssh") => "-D",
+        Some("ssh-agent") => "-a",
+        _ => return false,
+    };
+    SSH_EXIT_WORK_PREFIXES
+        .iter()
+        .any(|prefix| args.contains(&format!("{flag} {dir_str}/{prefix}")))
 }
 
 fn is_ssh_tunnel_process(raw_pid: u32, dir: &Path) -> bool {
@@ -156,7 +159,7 @@ impl KrunRuntime {
                 if entry
                     .file_name()
                     .to_str()
-                    .is_some_and(|n| n.starts_with(SSH_EXIT_WORK_PREFIX))
+                    .is_some_and(|n| SSH_EXIT_WORK_PREFIXES.iter().any(|p| n.starts_with(p)))
                     && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir())
                 {
                     let _ = fs::remove_dir_all(&path);

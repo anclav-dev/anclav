@@ -5,7 +5,8 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use anclav_domain::{
-    BundleExportOptions, BundleImportOptions, BundleManifest, EventKind, MachineEvent, ProfileId,
+    BundleDiskMode, BundleExportOptions, BundleImportOptions, BundleManifest, EventKind, MachineEvent,
+    ProfileId,
 };
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -19,15 +20,22 @@ use crate::show::show;
 
 const MAX_PASSPHRASE_FILE_BYTES: u64 = 4096;
 
+#[expect(clippy::struct_excessive_bools, reason = "clap CLI flags")]
 #[derive(Args, Debug)]
 pub struct ExportArgs {
     /// Profile id to export.
     pub profile: String,
     /// Destination `.anclav` bundle file path.
     pub out: PathBuf,
-    /// Include the profile's local persistent disk image (machine must be stopped).
-    #[arg(long)]
+    /// Include the stopped machine’s disk. Sparse images use v2 unless --legacy-format is set.
+    #[arg(long, conflicts_with = "with_data")]
     pub with_disk: bool,
+    /// Include cross-OS portable user data ($HOME: browser, files, configs) without the OS disk.
+    #[arg(long, conflicts_with = "with_disk")]
+    pub with_data: bool,
+    /// Write v1 for older readers. They may still reject disks over 64 GiB.
+    #[arg(long, requires = "with_disk")]
+    pub legacy_format: bool,
     /// Exclude saved credentials (proxy passwords, WireGuard keys, API keys, secret variables, and Profile Vault logins & 2FA codes).
     #[arg(long)]
     pub no_secrets: bool,
@@ -43,6 +51,9 @@ pub struct ImportArgs {
     /// Optional display name for the newly imported profile.
     #[arg(long)]
     pub name: Option<String>,
+    /// Allow a trusted bundle to decompress a disk larger than 64 GiB (up to 256 GiB).
+    #[arg(long)]
+    pub allow_large_disk: bool,
     /// Read the decryption passphrase from the first line of this file instead of prompting.
     #[arg(long)]
     pub passphrase_file: Option<PathBuf>,
@@ -65,20 +76,31 @@ pub fn export(ctx: &Ctx, args: &ExportArgs) -> Result<()> {
         ctx.prepare_secrets();
     }
     let passphrase = read_passphrase(args.passphrase_file.as_deref(), true)?;
+    let disk_mode = if args.with_disk {
+        BundleDiskMode::FullDisk
+    } else if args.with_data {
+        BundleDiskMode::UserData
+    } else {
+        BundleDiskMode::None
+    };
     let options = BundleExportOptions {
         include_secrets: !args.no_secrets,
-        include_disk: args.with_disk,
+        disk_mode,
+        legacy_format: args.legacy_format,
     };
-    let report = ctx.bundles().export(
+    let guest_data = ctx.ssh_user_data();
+    let report = ctx.bundles().export_with_guest_data(
         &pid,
         &args.out,
         passphrase.as_str(),
         options,
         env!("CARGO_PKG_VERSION"),
+        Some(&guest_data),
     )?;
     let event = MachineEvent::new(EventKind::ProfileExported)
         .fact("secrets", yes_no(report.manifest.includes_secrets))
-        .fact("disk", yes_no(report.manifest.includes_disk));
+        .fact("disk", yes_no(report.manifest.includes_disk))
+        .fact("user_data", yes_no(report.manifest.includes_user_data));
     let _ = ctx.events.record(&pid, event);
     println!(
         "exported {} to {} ({} bytes)",
@@ -101,11 +123,15 @@ pub fn import(ctx: &Ctx, args: &ImportArgs) -> Result<()> {
     let passphrase = read_passphrase(args.passphrase_file.as_deref(), false)?;
     let options = BundleImportOptions {
         name_override: args.name.clone(),
+        approved_disk_bytes: args
+            .allow_large_disk
+            .then_some(anclav_domain::BUNDLE_MAX_DISK_BYTES),
     };
     let (profile, manifest) = ctx.bundles().import(&args.path, passphrase.as_str(), &options)?;
     let event = MachineEvent::new(EventKind::ProfileImported)
         .fact("secrets", yes_no(manifest.includes_secrets))
-        .fact("disk", yes_no(manifest.includes_disk));
+        .fact("disk", yes_no(manifest.includes_disk))
+        .fact("user_data", yes_no(manifest.includes_user_data));
     let _ = ctx.events.record(&profile.id, event);
     show(&profile);
     Ok(())
@@ -149,14 +175,22 @@ fn print_manifest(m: &BundleManifest) {
     println!(
         "disk:      {}",
         if m.includes_disk {
+            let arch = m
+                .disk_arch
+                .as_deref()
+                .map(|a| format!(", {}", sanitize_terminal(a)))
+                .unwrap_or_default();
             format!(
-                "included ({} bytes allocated, {} bytes logical)",
+                "included ({} bytes allocated, {} bytes logical{arch})",
                 m.disk_allocated_bytes, m.disk_logical_bytes
             )
         } else {
             "not included".to_owned()
         }
     );
+    if m.includes_user_data {
+        println!("user data: included ({} bytes, cross-OS)", m.user_data_bytes);
+    }
 }
 
 fn sanitize_terminal(text: &str) -> String {
@@ -216,6 +250,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_export_requires_a_disk() {
+        use clap::Parser;
+        let args = ["anclav", "export", "work", "work.anclav", "--legacy-format"];
+        assert!(crate::Cli::try_parse_from(args).is_err());
+        let cli = crate::Cli::try_parse_from(args.into_iter().chain(["--with-disk"])).unwrap();
+        assert!(matches!(cli.cmd, crate::Cmd::Export(args) if args.legacy_format));
+    }
+
+    #[test]
+    fn large_disk_import_requires_an_explicit_flag() {
+        use clap::Parser;
+        let cli =
+            crate::Cli::try_parse_from(["anclav", "import", "test.anclav", "--allow-large-disk"]).unwrap();
+        assert!(matches!(cli.cmd, crate::Cmd::Import(args) if args.allow_large_disk));
+    }
+
+    #[test]
+    fn cli_exports_the_same_sparse_disk_in_both_formats() {
+        use std::os::unix::fs::FileExt;
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_tests(dir.path());
+        let profile = ctx
+            .profile_service()
+            .create("Sparse", &mut StdRng::seed_from_u64(7))
+            .unwrap();
+        let source = ctx.layout.profile(&profile.id).join("disk.raw");
+        let file = std::fs::File::create(&source).unwrap();
+        file.write_all_at(b"head", 0).unwrap();
+        file.set_len(4 << 20).unwrap();
+        drop(file);
+        let pw = dir.path().join("pw");
+        std::fs::write(&pw, "compatibility-test").unwrap();
+        for (legacy_format, version) in [(false, 2), (true, 1)] {
+            let out = dir.path().join(format!("v{version}.anclav"));
+            export(
+                &ctx,
+                &ExportArgs {
+                    profile: profile.id.to_string(),
+                    out: out.clone(),
+                    with_disk: true,
+                    with_data: false,
+                    legacy_format,
+                    no_secrets: true,
+                    passphrase_file: Some(pw.clone()),
+                },
+            )
+            .unwrap();
+            let header = std::fs::read(&out).unwrap();
+            assert_eq!(u16::from_le_bytes([header[8], header[9]]), version);
+            let (copy, manifest) = ctx
+                .bundles()
+                .import(&out, "compatibility-test", &BundleImportOptions::default())
+                .unwrap();
+            assert_eq!(manifest.format_version, version);
+            let restored = std::fs::read(ctx.layout.profile(&copy.id).join("disk.raw")).unwrap();
+            assert!(restored == std::fs::read(&source).unwrap());
+        }
+    }
+
+    #[test]
     fn cli_export_inspect_and_import_round_trip_with_passphrase_file() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Ctx::for_tests(dir.path());
@@ -233,6 +327,8 @@ mod tests {
                 profile: p.id.to_string(),
                 out: out_file.clone(),
                 with_disk: false,
+                with_data: false,
+                legacy_format: false,
                 no_secrets: false,
                 passphrase_file: Some(pw_file.clone()),
             },
@@ -247,6 +343,7 @@ mod tests {
             &ImportArgs {
                 path: out_file,
                 name: Some("Imported CLI".into()),
+                allow_large_disk: false,
                 passphrase_file: Some(pw_file),
             },
         )

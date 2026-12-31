@@ -58,6 +58,7 @@ fn every_needed_host_is_asked_of_the_saved_exit_with_its_secrets() {
     let (store, vault, exits) = (FakeStore::default(), FakeVault::default(), FakeExit::default());
     let p = made(&store, &vault, "socks5://u:pw@proxy.example:1080");
     let svc = ReachService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -90,6 +91,7 @@ fn no_exit_is_not_asked() {
     let (store, vault, exits) = (FakeStore::default(), FakeVault::default(), FakeExit::default());
     let p = made(&store, &vault, "none");
     let svc = ReachService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -106,6 +108,7 @@ fn nothing_installed_asks_nothing() {
     p.harnesses.clear();
     store.save(&p).unwrap();
     let svc = ReachService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -120,6 +123,7 @@ fn reach_with_entry_resolves_default_custom_and_never_bypasses_ssh_entry() {
     let (store, vault, exits) = (FakeStore::default(), FakeVault::default(), FakeExit::default());
     let p = made(&store, &vault, "socks5://u:pw@exit.example:1080");
     let svc = ReachService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -211,6 +215,7 @@ fn reach_checks_ssh_exit_and_rejects_incompatible_entry() {
     store.save(&p).unwrap();
 
     let svc = ReachService {
+        servers: &crate::fakes::FakeServers::default(),
         store: &store,
         vault: &vault,
         exits: &exits,
@@ -236,4 +241,72 @@ fn reach_checks_ssh_exit_and_rejects_incompatible_entry() {
         ),
         "{err:?}"
     );
+}
+
+#[test]
+fn adding_a_route_to_the_jump_host_blocks_both_host_side_checks() {
+    use crate::{ServerStore, fakes::FakeServers, resolve_profile_ip_quality_route};
+    use anclav_domain::{
+        KeyName, PublicExit, SSH_PORT, Server, ServerHost, ServerKey, ServerName, ServerUser, SshExit,
+        SshJumpHost, TorConfig,
+    };
+    let (store, vault, exits, servers) = (
+        FakeStore::default(),
+        FakeVault::default(),
+        FakeExit::default(),
+        FakeServers::default(),
+    );
+    let p = made(&store, &vault, "socks5://proxy.example:1080");
+    let pin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    let key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU=\n-----END OPENSSH PRIVATE KEY-----\n";
+    let mut target = SshExit::new(
+        "target.internal",
+        22,
+        "alice",
+        pin,
+        ProxyNames::Proxy,
+        key.into(),
+        None,
+    )
+    .unwrap();
+    target.jump = Some(Box::new(
+        SshJumpHost::new("jump.example", 22, "bob", pin, key.into(), None).unwrap(),
+    ));
+    ProfileService::new(&store, &FakeHost, &vault)
+        .set_exit(&p.id, &Exit::Ssh(Box::new(target)))
+        .unwrap();
+    let reach = ReachService {
+        servers: &servers,
+        store: &store,
+        vault: &vault,
+        exits: &exits,
+        proxies: &crate::NoProxies,
+    };
+    let quality = || {
+        resolve_profile_ip_quality_route(
+            &p.id,
+            &EntryRoute::Off,
+            None,
+            &servers,
+            &store,
+            &crate::NoProxies,
+            &vault,
+        )
+    };
+    assert!(quality().is_ok());
+    assert!(matches!(reach.check(&p.id).unwrap(), ExitReach::Checked(_)));
+    exits.asked.borrow_mut().clear();
+    let mut server = Server::new(
+        ServerId::try_from("00000000000000aa").unwrap(),
+        ServerName::try_from("jump").unwrap(),
+        ServerHost::try_from("jump.example").unwrap(),
+        SSH_PORT,
+        ServerUser::try_from("bob").unwrap(),
+        ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
+    );
+    server.route = PublicExit::Tor(TorConfig::default());
+    servers.save(&server).unwrap();
+    assert!(matches!(reach.check(&p.id).unwrap(), ExitReach::Tunnel));
+    assert!(exits.asked.borrow().is_empty());
+    assert!(quality().unwrap_err().to_string().contains("kept server"));
 }

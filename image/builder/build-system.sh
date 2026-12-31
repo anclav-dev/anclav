@@ -66,19 +66,23 @@ else
   cp "$ROOT/boot/vmlinuz-$KVER" "$OUT/vmlinuz"
 fi
 cp "$ROOT/boot/initrd.img-$KVER" "$OUT/initrd.img"
+rm -f "$ROOT"/boot/config-* "$ROOT"/boot/System.map-*
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-# The layer's root: the user's sessions run the agent from it (the session shell).
-chmod 755 "$STAGE"
-install -m 755 "$OUT/guest-agent.bin" "$STAGE/guest-agent"
+# Traverse-only layer root and execute-only agent binary: unprivileged sessions
+# can exec shims/ForceCommand, while listing the layer or reading the binary fails.
+chmod 711 "$STAGE"
+install -m 111 "$OUT/guest-agent.bin" "$STAGE/guest-agent"
 mkdir "$STAGE/units" "$STAGE/modules"
-install -m 644 "$SRC"/system/units/* "$STAGE/units/"
+chmod 700 "$STAGE/units"
+chmod 755 "$STAGE/modules"
+install -m 600 "$SRC"/system/units/* "$STAGE/units/"
 cp -a "$ROOT/usr/lib/modules/$KVER" "$STAGE/modules/"
 # Which commands Debian provides for this image's apt sources (ADR 0030): a
 # missing one of these is the machine's to install, never asked of the computer.
 bash "$SRC/builder/linux-commands.sh" "$ROOT" "$IMG_ARCH" "$PROXY" > "$STAGE/linux-commands"
-chmod 644 "$STAGE/linux-commands"
+chmod 600 "$STAGE/linux-commands"
 # Fixed times and owners: two builds of the same files are the same layer, and
 # nothing of the builder is in it.
 rm -f "$OUT/system.img"

@@ -209,3 +209,23 @@ fn network_live_bytes_tracks_guest_frame_round_trip() {
     let expected = (wire.len() + 4 + reply_len) as u64;
     assert_eq!(live_bytes.load(Ordering::Relaxed), expected);
 }
+
+#[test]
+fn gateway_mac_is_locally_administered_unicast_and_avoids_qemu_and_guest() {
+    let guest = EthernetAddress([0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0xee]);
+    for octet in 1u8..=40 {
+        let gw = Ipv4Addr::new(10, 20, octet, 1);
+        let mac = crate::stack::gateway_mac(gw, guest);
+        assert_eq!(mac.0[0] & 0x03, 0x02, "locally-administered unicast: {mac:?}");
+        assert!(
+            !(mac.0[0] == 0x52 && matches!(mac.0[1], 0x54 | 0x55)),
+            "never QEMU/libslirp OUI: {mac:?}"
+        );
+        assert_ne!(mac, guest);
+        assert_eq!(mac, crate::stack::gateway_mac(gw, guest), "deterministic");
+        // If the guest happened to have the derived MAC, gateway_mac flips the last bit.
+        let collided = crate::stack::gateway_mac(gw, mac);
+        assert_ne!(collided, mac);
+        assert_eq!(collided.0[0] & 0x03, 0x02);
+    }
+}

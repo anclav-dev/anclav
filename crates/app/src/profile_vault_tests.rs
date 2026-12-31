@@ -171,7 +171,7 @@ fn export_info_reports_has_secrets_even_when_vault_module_is_disabled() {
         fn inspect_bundle(&self, _p: &Path, _pw: &str) -> PortResult<BundleManifest> {
             Err(Box::new(BundleError::InvalidFormat))
         }
-        fn unpack_bundle(&self, _p: &Path, _pw: &str) -> PortResult<UnpackedBundle> {
+        fn unpack_bundle(&self, _p: &Path, _pw: &str, _: u64) -> PortResult<UnpackedBundle> {
             Err(Box::new(BundleError::InvalidFormat))
         }
         fn commit_disk(&self, _id: &ProfileId, _s: StagedDisk) -> PortResult<()> {

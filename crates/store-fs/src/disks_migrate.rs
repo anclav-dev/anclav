@@ -8,15 +8,15 @@ use std::path::Path;
 
 use anclav_domain::ProfileId;
 
-use crate::disks::{DISK_FILE, ENCRYPTED_DISK_FILE, MIB, PRIVATE_FILE, allocated_bytes};
+use crate::disks::{
+    DISK_FILE, ENCRYPTED_DISK_FILE, FREE_SPACE_HEADROOM_BYTES, MIB, PRIVATE_FILE, allocated_bytes,
+};
 use crate::layout::Layout;
 
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
 /// Read/write chunk size for sparse-hole detection (1 MiB).
 const SPARSE_CHUNK_BYTES: usize = 1 << 20;
-/// Minimum extra host free space required beyond `allocated_bytes(disk.raw)` (512 MiB).
-const FREE_SPACE_HEADROOM_BYTES: u64 = 512 * MIB;
 
 pub(crate) fn reject_symlink(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {

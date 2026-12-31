@@ -193,3 +193,30 @@ async fn a_connection_is_refused_when_no_lookup_answers_in_time() {
     let elsewhere = guard.screen_known(Far::Elsewhere).await;
     assert_eq!(elsewhere.pending(), None);
 }
+
+#[test]
+fn seeded_bastion_addresses_are_never_evicted_by_observed_updates() {
+    let guard = Guard::guest(false);
+    let bastions = [
+        Ipv4Addr::new(198, 51, 100, 11),
+        Ipv4Addr::new(198, 51, 100, 12),
+        Ipv4Addr::new(198, 51, 100, 13),
+        Ipv4Addr::new(198, 51, 100, 14),
+    ];
+    let seeded: Vec<IpAddr> = bastions.iter().copied().map(IpAddr::V4).collect();
+    guard.seed(&seeded);
+    let moves_gen = guard.moves_now();
+    for last in 1..=6_u8 {
+        guard.observe_from(IpAddr::V4(Ipv4Addr::new(203, 0, 113, last)), moves_gen);
+    }
+    let ours = guard.screen(Far::Ours);
+    for ip in bastions {
+        assert_eq!(
+            ours.check(ip),
+            Some(policy(Refusal::HostNetwork)),
+            "seeded bastion {ip} must never be evicted"
+        );
+    }
+    assert_eq!(ours.check(v4("203.0.113.1")), None);
+    assert_eq!(ours.check(v4("203.0.113.6")), Some(policy(Refusal::HostNetwork)));
+}

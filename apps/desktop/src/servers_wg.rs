@@ -209,14 +209,12 @@ pub(crate) fn resolve_route(
         });
         return Ok((Exit::WireGuard(Box::new(wg)), restore));
     }
-    let exit_input = ExitInput {
-        kind: input.kind.clone(),
-        endpoint: input.endpoint.clone(),
-        user: input.user.clone(),
-        password: input.password.clone(),
-        names: input.names.clone(),
-        ..ExitInput::default()
-    };
+    let mut exit_input = ExitInput::default();
+    exit_input.kind.clone_from(&input.kind);
+    exit_input.endpoint.clone_from(&input.endpoint);
+    exit_input.user.clone_from(&input.user);
+    exit_input.password.clone_from(&input.password);
+    exit_input.names.clone_from(&input.names);
     Ok((exit_from(&exit_input, current)?, None))
 }
 

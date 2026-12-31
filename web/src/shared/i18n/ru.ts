@@ -392,5 +392,7 @@ export const ru: Record<string, string> = {
   'Checks': 'Проверки',
   'Copied password · clears in 30s': 'Пароль скопирован · очистится через 30 с',
   '{n} files left': 'Осталось файлов: {n}',
+  'The jump host configuration is not valid.': 'Настройки промежуточного сервера некорректны.',
+  'Choose a server first to configure the SSH Proxy exit.': 'Сначала выберите сервер, чтобы настроить выход через SSH-прокси.',
   ...ruWinEngine,
 }

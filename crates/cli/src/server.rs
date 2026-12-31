@@ -132,6 +132,25 @@ fn list(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+fn reject_ssh_server_route(args: &ExitArgs) -> Result<()> {
+    let uses_ssh = args.ssh_server.is_some()
+        || args.jump.endpoint.is_some()
+        || args
+            .exit
+            .as_deref()
+            .is_some_and(crate::exit_arg::ssh::is_ssh_exit_url)
+        || args.ssh_key.is_some()
+        || args.ssh_passphrase_file.is_some()
+        || args.ssh_host_key.is_some()
+        || args.trust_host_key;
+    if uses_ssh {
+        anyhow::bail!(
+            "a server route cannot use an SSH exit or --ssh-jump; use --via <server-id>, direct, tor, a proxy, or WireGuard"
+        );
+    }
+    Ok(())
+}
+
 fn add(
     ctx: &Ctx,
     name: String,
@@ -141,6 +160,7 @@ fn add(
     key: Option<String>,
     route: &ExitArgs,
 ) -> Result<()> {
+    reject_ssh_server_route(route)?;
     // A route is used from this computer only.
     let route = route
         .exit_for_new_with_ctx(ctx, anclav_app::ExitFor::ThisComputer)?
@@ -196,6 +216,7 @@ fn setup_user(ctx: &Ctx, id: &str) -> Result<()> {
 
 fn route(ctx: &Ctx, id: &str, args: &ExitArgs) -> Result<()> {
     let sid = server_id(id)?;
+    reject_ssh_server_route(args)?;
     let current = ctx.servers_service().get(&sid)?;
     let exit = args
         .exit_with_ctx(Some(ctx), &current.route, crate::exit_arg::ssh::ForProfile::HERE)?

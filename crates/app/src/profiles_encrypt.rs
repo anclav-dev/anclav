@@ -57,6 +57,14 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             return Err(AppError::Running(id.clone()));
         }
         crypt.available()?;
+        // Once the new container exists, snapshot cleanup treats it as a live
+        // disk and can discard the only copy of the old one. Also refuses profiles
+        // with unapplied `pending-data.tar.gz` so plaintext `$HOME` data is never
+        // stranded outside the encrypted container.
+        snapshots
+            .recover_before_encryption(id)
+            .step("recover the disk before encryption")?;
+
         // A container of a profile not encrypted yet is what an encryption cut
         // short (Ctrl+C, a quit, a crash) left, maybe still attached with part
         // of the disk: this run starts over from the plain disk, which that

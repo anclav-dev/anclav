@@ -1,15 +1,16 @@
-/* Encrypted `.anclav` profile export dialog: lets the person pick whether to
-   include saved credentials and the local disk image, set a passphrase, choose
-   a destination via the system Save sheet, and reveal the exported package. */
+/* Encrypted `.anclav` profile export dialog: defaults to full transfer when available,
+   offers cross-OS user-data mode and settings-only mode, sets a passphrase, chooses a
+   destination via the system Save sheet, and reveals the exported package. */
 import { useEffect, useId, useRef, useState } from 'react'
 import { DownloadIcon } from 'lucide-react'
 
-import { api, errorMessage, type BundleExportInfo, type ProfileSummary } from '~/shared/api'
+import { api, errorMessage, type BundleDiskMode, type BundleExportInfo, type ProfileSummary } from '~/shared/api'
+import { sizeText } from '~/shared/format'
 import { t } from '~/shared/i18n'
 import { desktopPlatform } from '~/shared/lib/platform'
 
-import { Button, InlineButton } from '~/shared/ui/button'
 import { AccountsCopyCheckbox } from '~/shared/ui/accounts-copy-checkbox'
+import { Button } from '~/shared/ui/button'
 import { Checkbox } from '~/shared/ui/checkbox'
 import {
   Dialog,
@@ -25,16 +26,15 @@ import { showError } from '~/shared/ui/error-toast'
 import { Panel } from '~/shared/ui/panel'
 import { PasswordInput } from '~/shared/ui/password-input'
 import { SettingsField } from '~/shared/ui/settings/settings-layout'
-import { Skeleton } from '~/shared/ui/skeleton'
 import { Spinner } from '~/shared/ui/spinner'
 import { showToast } from '~/shared/ui/toast'
 import { VisibleText } from '~/shared/ui/visible-text'
-import { sizeText } from '~/shared/format'
+import { ExportModeOptions } from './ExportModeChoice'
 
 const MIN_PASSPHRASE_LEN = 8
 const REVEAL_TOAST_MS = 8000
 
-function useBundleExportInfo(open: boolean, profileId: string): {
+function useBundleExportInfo(open: boolean, profileId: string, profileState: ProfileSummary['state']): {
   info: BundleExportInfo | null
   error: string | null
   retry: () => void
@@ -45,7 +45,7 @@ function useBundleExportInfo(open: boolean, profileId: string): {
     info: BundleExportInfo | null
     error: string | null
   } | null>(null)
-  const key = `${seq}:${profileId}`
+  const key = `${seq}:${profileId}:${profileState}`
   useEffect(() => {
     if (!open) return
     let active = true
@@ -90,15 +90,35 @@ function showExportSuccessToast(res: { fileName: string; outputBytes: number; re
   )
 }
 
+function accountsCopyNote(mode: BundleDiskMode): string {
+  return mode === 'user_data'
+    ? t('User data holds every account’s folder, also those a copy does not take: those go at its first start.')
+    : t('The machine\'s disk holds every account, also those a copy does not take: those go at its first start.')
+}
+
+function resolveDiskMode(
+  chosen: BundleDiskMode | null,
+  diskAllowed: boolean,
+  userDataAllowed: boolean,
+): BundleDiskMode {
+  if (chosen === 'full_disk' && diskAllowed) return 'full_disk'
+  if (chosen === 'user_data' && userDataAllowed) return 'user_data'
+  if (chosen === 'none') return 'none'
+  if (diskAllowed) return 'full_disk'
+  if (userDataAllowed) return 'user_data'
+  return 'none'
+}
+
 export function ExportProfileDialog({ open, profile, onOpenChange }: {
   open: boolean
   profile: Pick<ProfileSummary, 'id' | 'name' | 'state' | 'location'> & { encrypted?: boolean }
   onOpenChange: (open: boolean) => void
 }) {
   const mountedRef = useMountedRef()
-  const { info, error: infoError, retry: retryInfo } = useBundleExportInfo(open, profile.id)
+  const { info, error: infoError, retry: retryInfo } = useBundleExportInfo(open, profile.id, profile.state)
   const [includeSecrets, setIncludeSecrets] = useState(true)
-  const [includeDisk, setIncludeDisk] = useState(false)
+  const [legacyFormat, setLegacyFormat] = useState(false)
+  const [chosenMode, setChosenMode] = useState<BundleDiskMode | null>(null)
   const [passphrase, setPassphrase] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
@@ -106,7 +126,8 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
 
   const resetFields = () => {
     setIncludeSecrets(true)
-    setIncludeDisk(false)
+    setChosenMode(null)
+    setLegacyFormat(false)
     setPassphrase('')
     setConfirm('')
     setError('')
@@ -128,11 +149,16 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
 
   const stopped = profile.state === 'stopped' || profile.state === 'failed'
   const encrypted = info?.encrypted ?? Boolean(profile.encrypted)
-  const diskAllowed = stopped && !encrypted && (info?.isLocal ?? profile.location === 'local') && (info?.diskExists ?? false)
-  const effectiveIncludeDisk = includeDisk && diskAllowed
+  const diskAllowed = stopped && !encrypted && info !== null && info.isLocal && info.diskExists
+    && info.diskLogicalBytes <= info.maxDiskBytes
+  const userDataAllowed = info !== null && info.userDataAvailable
+  const diskMode = resolveDiskMode(chosenMode, diskAllowed, userDataAllowed)
+  const effectiveIncludeDisk = diskMode === 'full_disk'
+  const sparse = effectiveIncludeDisk && info !== null && info.diskAllocatedBytes < info.diskLogicalBytes
   const tooShort = passphrase.length > 0 && Array.from(passphrase).length < MIN_PASSPHRASE_LEN
   const mismatch = confirm.length > 0 && passphrase !== confirm
-  const canExport = !busy && Array.from(passphrase).length >= MIN_PASSPHRASE_LEN && passphrase === confirm
+  const canExport = !busy && (info !== null || infoError !== null)
+    && Array.from(passphrase).length >= MIN_PASSPHRASE_LEN && passphrase === confirm
 
   const runExport = async () => {
     if (!canExport) return
@@ -146,11 +172,7 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
         return
       }
       const res = await api.exportProfileBundle(
-        profile.id,
-        picked.token,
-        passphrase,
-        includeSecrets,
-        effectiveIncludeDisk,
+        profile.id, picked.token, passphrase, includeSecrets, effectiveIncludeDisk, sparse && legacyFormat, diskMode,
       )
       if (!mountedRef.current) return
       resetFields()
@@ -175,22 +197,22 @@ export function ExportProfileDialog({ open, profile, onOpenChange }: {
         <DialogPanel>
           <div className="flex flex-col gap-4">
             <ExportSummary />
-            <ExportOptions
+            <ExportModeOptions
               info={info} infoError={infoError} stopped={stopped} encrypted={encrypted}
-              isLocal={info?.isLocal ?? profile.location === 'local'} diskAllowed={diskAllowed} disabled={busy}
-              includeSecrets={includeSecrets} includeDisk={effectiveIncludeDisk}
-              onSecretsChange={setIncludeSecrets} onDiskChange={setIncludeDisk} onRetryInfo={retryInfo}
+              isLocal={info?.isLocal ?? profile.location === 'local'}
+              diskAllowed={diskAllowed} userDataAllowed={userDataAllowed} disabled={busy}
+              includeSecrets={includeSecrets} diskMode={diskMode}
+              onSecretsChange={setIncludeSecrets} onDiskModeChange={setChosenMode} onRetryInfo={retryInfo}
             />
-            {effectiveIncludeDisk ? (
-              <AccountsCopyCheckbox checked disabled note={t('The machine\'s disk holds every account, also those a copy does not take: those go at its first start.')} onChange={() => {}} />
+            {sparse && info ? (
+              <DiskFormatChoice legacy={legacyFormat} disabled={busy} bytes={info.diskLogicalBytes} onChange={setLegacyFormat} />
+            ) : null}
+            {diskMode !== 'none' ? (
+              <AccountsCopyCheckbox checked disabled note={accountsCopyNote(diskMode)} onChange={() => {}} />
             ) : null}
             <PassphraseFields
-              passphrase={passphrase}
-              confirm={confirm}
-              tooShort={tooShort}
-              mismatch={mismatch}
-              error={error}
-              disabled={busy}
+              passphrase={passphrase} confirm={confirm} tooShort={tooShort} mismatch={mismatch}
+              error={error} disabled={busy}
               onPassphrase={v => { setPassphrase(v); if (error) setError('') }}
               onConfirm={v => { setConfirm(v); if (error) setError('') }}
               onSubmit={() => { void runExport() }}
@@ -229,73 +251,22 @@ function ExportSummary() {
   )
 }
 
-function ExportOptions({
-  info, infoError, stopped, encrypted, isLocal, diskAllowed, disabled, includeSecrets, includeDisk,
-  onSecretsChange, onDiskChange, onRetryInfo,
-}: {
-  info: BundleExportInfo | null
-  infoError: string | null
-  stopped: boolean
-  encrypted: boolean
-  isLocal: boolean
-  diskAllowed: boolean
+function DiskFormatChoice({ legacy, disabled, bytes, onChange }: {
+  legacy: boolean
   disabled: boolean
-  includeSecrets: boolean
-  includeDisk: boolean
-  onSecretsChange: (v: boolean) => void
-  onDiskChange: (v: boolean) => void
-  onRetryInfo: () => void
+  bytes: number
+  onChange: (value: boolean) => void
 }) {
-  const secretsId = useId()
-  const diskId = useId()
-  const diskDisabled = disabled || !diskAllowed
-  const diskNote = !isLocal
-    ? t('Only available for profiles on this computer.')
-    : encrypted
-      ? t('Machine disk export is not supported for encrypted profiles.')
-      : !stopped
-        ? t('Stop the machine first to include its disk safely.')
-        : info === null
-          ? null
-          : !info.diskExists
-            ? t('No disk image has been created for this profile yet.')
-            : t('{size} on disk (compressed inside the package).', { size: sizeText(info.diskAllocatedBytes) })
-
+  const id = useId()
   return (
-    <div className="flex flex-col gap-3">
-      <label
-        htmlFor={secretsId}
-        className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64"
-        aria-disabled={disabled || undefined}
-      >
-        <Checkbox id={secretsId} checked={includeSecrets} disabled={disabled} onCheckedChange={v => onSecretsChange(v === true)} className="mt-0.5" />
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-medium text-foreground">{t('Include saved credentials and proxy auth')}</span>
-          <span className="text-2xs text-muted-foreground">
-            {t('Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.')}
-          </span>
+    <div className="flex items-start gap-2.5">
+      <Checkbox id={id} checked={legacy} disabled={disabled} onCheckedChange={v => onChange(v === true)} className="mt-0.5" />
+      <div className="flex flex-col gap-0.5">
+        <label className="cursor-pointer text-sm font-medium" htmlFor={id}>{t('Use v1 for older versions of anclav')}</label>
+        <span className="text-2xs text-muted-foreground">
+          {legacy ? t('Exporting in v1 can take longer and produce a larger file.') : t('Older versions of anclav cannot open v2 packages.')}
+          {legacy && bytes > 64 * 1024 ** 3 ? <>{' '}{t('Older versions may still reject disks over 64 GiB.')}</> : null}
         </span>
-      </label>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={diskId} className="flex cursor-pointer items-start gap-2.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-64" aria-disabled={diskDisabled || undefined}>
-          <Checkbox id={diskId} checked={includeDisk} disabled={diskDisabled} onCheckedChange={v => onDiskChange(v === true)} className="mt-0.5" />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-medium text-foreground">{t('Include machine disk and browser data')}</span>
-            {!infoError ? (
-              diskNote === null ? (
-                <Skeleton className="h-3 w-48" />
-              ) : (
-                <span className="text-2xs text-muted-foreground">{diskNote}</span>
-              )
-            ) : null}
-          </span>
-        </label>
-        {infoError ? (
-          <span role="alert" className="flex flex-wrap items-center gap-x-2 ps-6.5 text-2xs text-destructive-foreground">
-            <VisibleText text={infoError} />
-            <InlineButton tone="muted" disabled={disabled} onClick={onRetryInfo}>{t('Retry')}</InlineButton>
-          </span>
-        ) : null}
       </div>
     </div>
   )

@@ -6,6 +6,7 @@ import { afterEach, describe, it } from 'node:test'
 
 import { act, fireEvent, h, renderUi, screen, userClick, userPress, waitFor } from './render.ts'
 import { NewProfileDialog } from '../src/features/profiles/NewProfileDialog.tsx'
+import { ExitInlineDetails } from '../src/features/profiles/NewProfileNetworkField.tsx'
 import { NetworkStepError, submitNewProfile } from '../src/features/profiles/new-profile-submit.ts'
 import { api, type AppSettings, type DrawnDevice, type ExitInput, type ProfileSummary, type SavedProxyView } from '../src/shared/api.ts'
 import { recommendedResources } from '../src/shared/device-sizes.ts'
@@ -313,5 +314,21 @@ describe('NewProfileDialog unified Network selector and recommended resources', 
     api.bindSavedProxy = async () => ({ exit: 'socks5' }) as Awaited<ReturnType<typeof api.bindSavedProxy>>
     const ok = await submitNewProfile(baseOpts)
     assert.equal(ok.exit, 'socks5', 'returned summary keeps the bound proxy exit kind')
+  })
+
+  it('shows a hint when SSH Proxy is selected on Server location before a server is chosen', () => {
+    renderUi(h(ExitInlineDetails, {
+      value: 'ssh',
+      proxyLine: '',
+      onProxyLine: () => {},
+      proxyError: '',
+      onProxyError: () => {},
+      pickedWg: null,
+      onPickedWg: () => {},
+      onChange: () => {},
+      onProxyAdded: () => {},
+      placedOn: '',
+    }))
+    assert.ok(screen.getByText('Choose a server first to configure the SSH Proxy exit.'))
   })
 })

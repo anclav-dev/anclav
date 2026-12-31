@@ -393,5 +393,7 @@ export const zh: Record<string, string> = {
   'Checks': '检查',
   'Copied password · clears in 30s': '已复制密码 · 30 秒后清除',
   '{n} files left': '剩余 {n} 个文件',
+  'The jump host configuration is not valid.': '跳板机配置无效。',
+  'Choose a server first to configure the SSH Proxy exit.': '请先选择一台服务器以配置 SSH 代理出口。',
   ...zhWinEngine,
 }

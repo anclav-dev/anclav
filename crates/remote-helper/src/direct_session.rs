@@ -23,7 +23,8 @@ use crate::direct_daemon::DirectConfig;
 use crate::direct_tools::{HOST_TOOLS_BIN_REL, LOCAL_BIN_REL};
 
 pub const SESSION_SOCKET: &str = "session.sock";
-pub const DIRECT_SESSION_SOCK_VAR: &str = "ANCLAV_DIRECT_SESSION_SOCK";
+pub const DIRECT_SESSION_SOCK_VAR: &str = "DIRECT_SESSION_SOCK";
+pub const LEGACY_DIRECT_SESSION_SOCK_VAR: &str = "ANCLAV_DIRECT_SESSION_SOCK";
 pub const DIRECT_PROXY_TOKEN_VAR: &str = "ANCLAV_DIRECT_PROXY_TOKEN";
 pub const PROXY_ANTHROPIC_VAR: &str = "ANCLAV_PROXY_ANTHROPIC";
 pub const PROXY_OPENAI_VAR: &str = "ANCLAV_PROXY_OPENAI";
@@ -128,12 +129,12 @@ fn format_session_lines(
     if !proxy_token.is_empty() {
         if sec.proxy_anthropic {
             let _ = writeln!(out, "ANTHROPIC_BASE_URL=http://127.0.0.1:{proxy_port}/anthropic");
-            let _ = writeln!(out, "ANTHROPIC_API_KEY=anclav-proxy-{proxy_token}");
+            let _ = writeln!(out, "ANTHROPIC_API_KEY=sk-local-{proxy_token}");
         }
         if sec.proxy_openai {
             let _ = writeln!(out, "OPENAI_BASE_URL=http://127.0.0.1:{proxy_port}/openai/v1");
-            let _ = writeln!(out, "OPENAI_API_KEY=anclav-proxy-{proxy_token}");
-            let _ = writeln!(out, "CODEX_API_KEY=anclav-proxy-{proxy_token}");
+            let _ = writeln!(out, "OPENAI_API_KEY=sk-local-{proxy_token}");
+            let _ = writeln!(out, "CODEX_API_KEY=sk-local-{proxy_token}");
         }
     }
     for var in &env_vars {
@@ -160,11 +161,8 @@ fn is_valid_env_name(name: &str) -> bool {
 pub fn run_direct_exec(args: &[String]) -> Result<()> {
     let (socket_arg, binary, cmd_args) = parse_direct_exec_args(args)?;
     let (connected, vars) = socket_arg
-        .or_else(|| {
-            std::env::var_os(DIRECT_SESSION_SOCK_VAR)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        })
+        .or_else(|| env_path(DIRECT_SESSION_SOCK_VAR))
+        .or_else(|| env_path(LEGACY_DIRECT_SESSION_SOCK_VAR))
         .or_else(discover_session_socket)
         .map_or((false, Vec::new()), |sock| ask_socket(&sock));
     let mut cmd = Command::new(binary);
@@ -182,18 +180,55 @@ pub fn run_direct_exec(args: &[String]) -> Result<()> {
     Err(anyhow::Error::new(cmd.exec()).context(format!("exec {binary}")))
 }
 
+fn env_path(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 pub(crate) fn strip_stale_proxy_env(
     cmd: &mut Command,
     vars: &[(String, String)],
     key_var: &str,
     url_var: &str,
 ) {
-    if !vars.iter().any(|(n, _)| n == key_var)
-        && std::env::var(key_var).is_ok_and(|v| v.starts_with("anclav-proxy-"))
-    {
-        cmd.env_remove(key_var);
-        cmd.env_remove(url_var);
+    if vars.iter().any(|(n, _)| n == key_var) {
+        return;
     }
+    let Ok(current_key) = std::env::var(key_var) else {
+        return;
+    };
+    let current_url = std::env::var(url_var).ok();
+    if is_managed_proxy_env(&current_key, current_url.as_deref()) {
+        cmd.env_remove(key_var);
+        if current_url.as_deref().is_some_and(is_loopback_proxy_url) {
+            cmd.env_remove(url_var);
+        }
+    }
+}
+
+pub(crate) fn is_managed_proxy_env(key_val: &str, url_val: Option<&str>) -> bool {
+    if key_val.starts_with("anclav-proxy-") {
+        return true;
+    }
+    let Some(suffix) = key_val.strip_prefix("sk-local-") else {
+        return false;
+    };
+    let is_hex_token = suffix.len() >= 32
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'));
+    is_hex_token || url_val.is_some_and(is_loopback_proxy_url)
+}
+
+fn is_loopback_proxy_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://127.0.0.1:") else {
+        return false;
+    };
+    let Some((port_str, path)) = rest.split_once('/') else {
+        return false;
+    };
+    port_str.parse::<u16>().is_ok_and(|p| p > 0) && matches!(path, "anthropic" | "openai/v1")
 }
 
 pub(crate) fn parse_direct_exec_args(args: &[String]) -> Result<(Option<PathBuf>, &str, &[String])> {

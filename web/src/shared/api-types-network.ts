@@ -26,6 +26,7 @@ export type ProxyNames = 'proxy' | 'host'
 
 /** Public view of an SSH proxy exit (`crates/domain`, `apps/desktop`). Never carries private key or passphrase. */
 export interface SshExitView {
+  jump?: Omit<SshExitView, 'jump' | 'names'>
   host: string
   port: number
   user: string
@@ -58,7 +59,9 @@ export interface ServerSshPrefillView {
 export type PickedSshKey = { token: string; label: string }
 
 /** Whose SSH exit a host key is probed for: an existing profile, or a new one's server. */
-export type SshProbeFrom = { profileId?: string, serverId?: string }
+export type SshJumpInput = { host: string; user: string; hostKey: string }
+  & Pick<ExitInput, 'port' | 'privateKey' | 'privateKeyToken' | 'passphrase' | 'clearPassphrase'>
+export type SshProbeFrom = { suppliedKey?: string, jump?: SshJumpInput, profileId?: string, serverId?: string }
 
 /** Native SSH proxy exit helper commands (`apps/desktop/src/exits.rs`). */
 export type SshExitApi = {
@@ -96,6 +99,7 @@ export type ExitView = {
 
 /** A network exit as the page sends it. An empty password keeps the saved one. */
 export type ExitInput = {
+  jump?: SshJumpInput
   kind: Exclude<ExitKind, 'wireguard'>
   endpoint?: string
   user?: string

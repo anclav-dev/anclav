@@ -53,7 +53,7 @@ pub(crate) fn resolve_package_for_arch<'a>(pkg: &'a Install, arch: &str) -> (&'a
     (pkg.url.as_str(), pkg.digest.clone(), pkg.packing.clone())
 }
 
-/// Installs harness packages into `$HOME/.local/share/anclav/harnesses/<id>` and
+/// Installs harness packages into `$HOME/.local/share/harnesses/<id>` and
 /// symlinks their `direct-exec` wrappers into `$HOME/.local/bin` (and best-effort
 /// `/usr/local/bin` when writable without overwriting real files), verifying vendor digests first.
 pub fn run_harness_installs(home: &Path, run_dir: &Path, packages: &[Install]) -> Result<()> {
@@ -68,9 +68,10 @@ pub(crate) fn run_harness_installs_in(
     self_exe: &Path,
     packages: &[Install],
 ) -> Result<()> {
-    let root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+    let roots = harness_roots(home);
+    let root = &roots[0];
     let bin_dir = home.join(".local/bin");
-    fs::create_dir_all(&root)?;
+    fs::create_dir_all(root)?;
     fs::create_dir_all(&bin_dir)?;
     for pkg in packages {
         let (url, digest, packing) = resolve_package_for_arch(pkg, std::env::consts::ARCH);
@@ -82,7 +83,7 @@ pub(crate) fn run_harness_installs_in(
             let exec_target = write_inner_launcher(&dest, cmd_name.as_str(), pkg, &target)?;
             let wrap = write_harness_wrapper(&dest, cmd_name.as_str(), self_exe, run_dir, &exec_target)?;
             replace_symlink_atomic(&bin_dir.join(cmd_name.as_str()), &wrap);
-            link_system_bin(system_bin, &root, cmd_name.as_str(), &wrap);
+            link_system_bin_under(system_bin, &roots, cmd_name.as_str(), &wrap);
         }
         prune_old_versions(&pkg_root, pkg.version.as_str());
     }
@@ -91,7 +92,7 @@ pub(crate) fn run_harness_installs_in(
 
 /// Writes an executable `direct-exec` wrapper inside `dest` (`<dest>/.anclav-wrap-<cmd>`)
 /// so invoking the harness via non-interactive SSH (e.g. `OpenCode` Desktop) automatically
-/// loads RAM-only session keys from `${ANCLAV_DIRECT_SESSION_SOCK:-<run_dir>/session.sock}`
+/// loads RAM-only session keys from `${DIRECT_SESSION_SOCK:-<run_dir>/session.sock}`
 /// without touching VPS disk.
 pub(crate) fn write_harness_wrapper(
     dest: &Path,
@@ -126,17 +127,28 @@ pub fn ensure_harness_wrappers(home: &Path, run_dir: &Path) {
 }
 
 pub(crate) fn ensure_harness_wrappers_in(home: &Path, run_dir: &Path, system_bin: &Path, self_exe: &Path) {
-    let harness_root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+    let roots = harness_roots(home);
     let local_bin = home.join(".local/bin");
-    upgrade_wrappers_in(&local_bin, true, system_bin, &harness_root, run_dir, self_exe);
-    upgrade_wrappers_in(system_bin, false, system_bin, &harness_root, run_dir, self_exe);
+    upgrade_wrappers_in(&local_bin, true, system_bin, &roots, run_dir, self_exe);
+    upgrade_wrappers_in(system_bin, false, system_bin, &roots, run_dir, self_exe);
+}
+
+fn harness_roots(home: &Path) -> [PathBuf; 2] {
+    [
+        home.join(anclav_domain::DIRECT_HARNESS_DIR),
+        home.join(anclav_domain::LEGACY_DIRECT_HARNESS_DIR),
+    ]
+}
+
+fn in_harness_roots(path: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| path.starts_with(root))
 }
 
 fn upgrade_wrappers_in(
     bin_dir: &Path,
     is_local_bin: bool,
     system_bin: &Path,
-    harness_root: &Path,
+    roots: &[PathBuf],
     run_dir: &Path,
     self_exe: &Path,
 ) {
@@ -157,7 +169,7 @@ fn upgrade_wrappers_in(
         let Ok(link_target) = fs::read_link(&link) else {
             continue;
         };
-        if !link_target.starts_with(harness_root) {
+        if !in_harness_roots(&link_target, roots) {
             continue;
         }
         let is_wrap = link_target
@@ -184,7 +196,7 @@ fn upgrade_wrappers_in(
             };
             (d.to_path_buf(), target)
         };
-        if !real_target.starts_with(harness_root) || !real_target.is_file() {
+        if !in_harness_roots(&real_target, roots) || !real_target.is_file() {
             continue;
         }
         let Ok(wrap) = write_harness_wrapper(&dest, &cmd_name, self_exe, run_dir, &real_target) else {
@@ -194,9 +206,9 @@ fn upgrade_wrappers_in(
             if link_target != wrap {
                 replace_symlink_atomic(&link, &wrap);
             }
-            link_system_bin(system_bin, harness_root, &cmd_name, &wrap);
+            link_system_bin_under(system_bin, roots, &cmd_name, &wrap);
         } else if link_target != wrap {
-            link_system_bin(system_bin, harness_root, &cmd_name, &wrap);
+            link_system_bin_under(system_bin, roots, &cmd_name, &wrap);
         }
     }
 }
@@ -230,12 +242,17 @@ fn replace_symlink_atomic(link: &Path, target: &Path) {
 /// Best-effort symlink into `system_bin` (e.g. `/usr/local/bin`) so non-login SSH
 /// callers find installed harnesses without sourcing `~/.profile`. Never overwrites
 /// an existing real file, directory, or foreign symlink pointing outside `harness_root`.
+#[cfg(test)]
 pub(crate) fn link_system_bin(system_bin: &Path, harness_root: &Path, cmd_name: &str, target: &Path) {
+    link_system_bin_under(system_bin, &[harness_root.to_path_buf()], cmd_name, target);
+}
+
+fn link_system_bin_under(system_bin: &Path, roots: &[PathBuf], cmd_name: &str, target: &Path) {
     let sys_link = system_bin.join(cmd_name);
     match fs::symlink_metadata(&sys_link) {
         Ok(meta)
             if meta.file_type().is_symlink()
-                && fs::read_link(&sys_link).is_ok_and(|t| t.starts_with(harness_root)) =>
+                && fs::read_link(&sys_link).is_ok_and(|t| in_harness_roots(&t, roots)) =>
         {
             let _ = fs::remove_file(&sys_link);
             let _ = std::os::unix::fs::symlink(target, &sys_link);
@@ -249,19 +266,23 @@ pub(crate) fn link_system_bin(system_bin: &Path, harness_root: &Path, cmd_name: 
 
 /// Removes harness packages and their symlinks in `$HOME/.local/bin` and `/usr/local/bin`.
 pub(crate) fn run_harness_uninstalls(home: &Path, packages: &[PlainName]) {
-    let root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+    let roots = harness_roots(home);
     for pkg in packages {
         remove_harness_symlinks(home, pkg.as_str());
-        let _ = fs::remove_dir_all(root.join(pkg.as_str()));
+        for root in &roots {
+            let _ = fs::remove_dir_all(root.join(pkg.as_str()));
+        }
     }
 }
 
 /// Removes symlinks in `$HOME/.local/bin` and `/usr/local/bin` pointing into
-/// the uninstalled harness directory under `DIRECT_HARNESS_DIR`.
+/// the uninstalled harness directory under current or legacy harness roots.
 pub(crate) fn remove_harness_symlinks(home: &Path, pkg_id: &str) {
-    let pkg_dir = home.join(anclav_domain::DIRECT_HARNESS_DIR).join(pkg_id);
-    remove_harness_symlinks_in(&home.join(".local/bin"), &pkg_dir);
-    remove_harness_symlinks_in(Path::new(SYSTEM_BIN_DIR), &pkg_dir);
+    for root in harness_roots(home) {
+        let pkg_dir = root.join(pkg_id);
+        remove_harness_symlinks_in(&home.join(".local/bin"), &pkg_dir);
+        remove_harness_symlinks_in(Path::new(SYSTEM_BIN_DIR), &pkg_dir);
+    }
 }
 
 pub(crate) fn remove_harness_symlinks_in(bin_dir: &Path, pkg_dir: &Path) {
@@ -284,11 +305,12 @@ pub(crate) fn remove_harness_symlinks_in(bin_dir: &Path, pkg_dir: &Path) {
 pub(crate) fn handle_accounts(home: &Path, ask: AccountAsk) -> ControlResponse {
     match ask {
         AccountAsk::Read { .. } | AccountAsk::SignOut { .. } => {
-            let direct_root = home.join(anclav_domain::DIRECT_HARNESS_DIR);
+            let roots = harness_roots(home);
             let places = anclav_accounts::Places::read(home);
             match anclav_accounts::answer_with(&places, ask, &|h| {
-                anclav_accounts::sets::running_with_root(Path::new(PROC_ROOT), Some(&direct_root))
-                    .contains(&h)
+                roots.iter().any(|root| {
+                    anclav_accounts::sets::running_with_root(Path::new(PROC_ROOT), Some(root)).contains(&h)
+                })
             }) {
                 Ok(answer) => ControlResponse::Accounts { answer },
                 Err(message) => ControlResponse::Error { message },

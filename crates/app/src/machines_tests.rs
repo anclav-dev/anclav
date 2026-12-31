@@ -160,7 +160,11 @@ fn run_boot_carries_the_profiles_exit_and_provision_boot_stays_offline() {
             BootMode::Run => exit.clone(),
         };
         assert_eq!(plan.network.exit, expected);
-        assert_eq!(plan.network.addressing, anclav_domain::GuestAddressing::QEMU_USER);
+        assert_eq!(
+            plan.network.addressing,
+            anclav_domain::GuestAddressing::for_profile(p.id.as_str(), &p.device.machine_id)
+                .with_mtu(expected.guest_mtu())
+        );
     }
 }
 

@@ -20,6 +20,8 @@ use zeroize::{Zeroize as _, Zeroizing};
 use crate::ctx::Ctx;
 use crate::safe_file::open_regular_file_nofollow;
 
+#[path = "ssh_exit_jump.rs"]
+mod jump;
 #[path = "ssh_exit_probe.rs"]
 mod probe;
 pub(crate) use probe::{ProbeFor, probe_where_it_leaves};
@@ -27,6 +29,7 @@ pub(crate) use probe::{ProbeFor, probe_where_it_leaves};
 /// Options for resolving an `Exit::Ssh` from CLI flags or MCP arguments.
 pub(crate) struct SshExitResolve<'a> {
     pub(crate) endpoint_override: Option<(String, String, u16)>,
+    pub(crate) jump: Option<Box<anclav_domain::SshJumpHost>>,
     pub(crate) ssh_server: Option<&'a str>,
     pub(crate) ssh_key: Option<&'a Path>,
     pub(crate) ssh_passphrase_file: Option<&'a Path>,
@@ -96,7 +99,8 @@ pub(crate) fn resolve_cli_ssh_exit(
         Some(_) => bail!("--ssh-server can only be used standalone or with --exit ssh://user@host[:port]"),
         None => None,
     };
-    let opts = SshExitResolve {
+    let mut opts = SshExitResolve {
+        jump: None,
         endpoint_override,
         ssh_server: args.ssh_server.as_deref(),
         ssh_key: args.ssh_key.as_deref(),
@@ -109,6 +113,7 @@ pub(crate) fn resolve_cli_ssh_exit(
         exit_key: &server_exit_key,
         probe_for,
     };
+    opts.jump = jump::resolve(&args.jump, ctx, &opts)?;
     resolve_ssh_exit(ctx, &opts)
 }
 
@@ -140,7 +145,12 @@ pub(crate) fn resolve_ssh_exit(ctx: Option<&Ctx>, opts: &SshExitResolve<'_>) -> 
     let host_key = resolve_host_key(ctx, &host, port, opts, pinned_host_key.as_deref())?;
     let key_owned = std::mem::take(&mut *private_key);
     let pass_owned = passphrase.take().map(|mut p| std::mem::take(&mut *p));
-    let ssh = SshExit::new(&host, port, &user, &host_key, opts.names, key_owned, pass_owned)?;
+    let mut ssh = SshExit::new(&host, port, &user, &host_key, opts.names, key_owned, pass_owned)?;
+    if let Some(jump) = &opts.jump {
+        ssh.jump = Some(jump.clone());
+        ssh.validate()?;
+        return Ok(Exit::Ssh(Box::new(ssh)));
+    }
     // The kept server it goes to (at its address, its pinned key the exit's):
     // the machine's link then reaches it the way it is kept.
     let server = match ctx {
@@ -232,7 +242,17 @@ fn resolve_host_key(
              or a saved server"
         );
     }
-    let probed = probe_where_it_leaves(ctx, opts.probe_for.as_ref(), host, port)?;
+    let probed = if let Some(jump) = &opts.jump {
+        if !matches!(
+            probe::probe_origin(ctx, opts.probe_for.as_ref())?,
+            anclav_app::ProbeFrom::ThisComputer
+        ) {
+            bail!("provide --ssh-host-key for a remote profile with an SSH jump host");
+        }
+        anclav_net::probe_ssh_host_key_via(host, port, jump)?
+    } else {
+        probe_where_it_leaves(ctx, opts.probe_for.as_ref(), host, port)?
+    };
     let stdin = io::stdin();
     let is_tty = stdin.is_terminal();
     confirm_probed_host_key(

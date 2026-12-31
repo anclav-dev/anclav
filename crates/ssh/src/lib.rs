@@ -7,10 +7,12 @@ mod config;
 mod login;
 mod proxy;
 mod shell;
+mod user_data;
 
 pub use config::{HostEntries, IncludeLine, ssh_alias};
 pub use login::{GUEST_TERM, Login, Ssh, shell_quote};
 pub use proxy::{connect_if_ready_or_run, connect_or_run, proxy};
 pub use shell::SshShell;
+pub use user_data::SshUserData;
 
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;

@@ -219,7 +219,8 @@ impl BootPlan {
                 accounts: profile.boot_accounts(),
             },
             network: NetworkPlan {
-                addressing: GuestAddressing::QEMU_USER.with_mtu(exit.guest_mtu()),
+                addressing: GuestAddressing::for_profile(profile.id.as_str(), &d.machine_id)
+                    .with_mtu(exit.guest_mtu()),
                 exit,
                 exit_link: false,
                 entry: BootEntry::Direct,
@@ -347,7 +348,9 @@ fn browser_layer(profile: &Profile, image: &BaseImage) -> Option<PathBuf> {
 
 /// Session variables for a `DirectHost` VPS profile (no guest image or browser opener).
 pub(crate) fn direct_host_environment(profile: &Profile) -> Vec<EnvVar> {
-    let mut vars = profile.presets.environment_for(profile.agents_enabled);
+    let mut vars = profile
+        .presets
+        .environment_for_installed(profile.agents_enabled, profile.harnesses.keys().copied());
     if let Some(gemini) = profile.endpoints.iter().find(|e| e.kind == EndpointKind::Gemini)
         && let Ok(var) = EnvVar::new("GOOGLE_GEMINI_BASE_URL", &gemini.guest_url())
     {
@@ -361,12 +364,16 @@ pub(crate) fn direct_host_environment(profile: &Profile) -> Vec<EnvVar> {
     vars
 }
 
-/// Every session's variables: the presets', `BROWSER` (always set so tools hand
-/// sign-in URLs to `guest-agent` even without the browser layer), and the
-/// installed harnesses' (their updaters off).
+/// Every session's variables: the installed harnesses' presets, `BROWSER` when
+/// the profile has the browser component enabled, and the installed harnesses'
+/// own environment variables.
 pub(crate) fn environment(profile: &Profile, _image: &BaseImage) -> Vec<EnvVar> {
-    let mut vars = profile.presets.environment_for(profile.agents_enabled);
-    if let Ok(opener) = EnvVar::new("BROWSER", BROWSER_OPENER) {
+    let mut vars = profile
+        .presets
+        .environment_for_installed(profile.agents_enabled, profile.harnesses.keys().copied());
+    if profile.has_browser()
+        && let Ok(opener) = EnvVar::new("BROWSER", BROWSER_OPENER)
+    {
         vars.push(opener);
     }
     if let Some(gemini) = profile.endpoints.iter().find(|e| e.kind == EndpointKind::Gemini)

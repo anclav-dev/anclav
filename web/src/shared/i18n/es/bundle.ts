@@ -29,6 +29,11 @@ export const esBundle: Record<string, string> = {
   'Only available for profiles on this computer.': 'Solo disponible para perfiles en este ordenador.',
   'Stop the machine first to include its disk safely.': 'Detén la máquina primero para incluir su disco de forma segura.',
   'No disk image has been created for this profile yet.': 'Aún no se ha creado ninguna imagen de disco para este perfil.',
+  'Use v1 for older versions of anclav': 'Usar v1 para versiones anteriores de anclav',
+  'Older versions of anclav cannot open v2 packages.': 'Las versiones anteriores de anclav no pueden abrir paquetes v2.',
+  'Exporting in v1 can take longer and produce a larger file.': 'La exportación en v1 puede tardar más y generar un archivo más grande.',
+  'Older versions may still reject disks over 64 GiB.': 'Las versiones anteriores pueden rechazar discos de más de 64 GiB incluso en v1.',
+  'Disk capacity exceeds {limit} GiB. You can export the profile without the disk.': 'La capacidad del disco supera los {limit} GiB. Puedes exportar el perfil sin el disco.',
   '{size} on disk (compressed inside the package).': '{size} en disco (comprimido dentro del paquete).',
   'Include saved credentials and proxy auth': 'Incluir credenciales guardadas y autenticación del proxy',
   'Proxy passwords, WireGuard keys, provider API keys, secret variables, and Profile Vault logins & 2FA codes.':
@@ -57,11 +62,41 @@ export const esBundle: Record<string, string> = {
   'Choose file…': 'Elegir archivo…',
   'Included ({n} item)|Included ({n} items)': 'Incluido ({n} elemento)|Incluido ({n} elementos)',
   'Not included': 'No incluido',
-  'Included ({size})': 'Incluido ({size})',
+  '{capacity} capacity · {allocated} on the source disk': 'Capacidad de {capacity} · {allocated} ocupados en el disco de origen',
+  'I trust this package and want to unpack the large disk. This may take a long time.': 'Confío en este paquete y quiero descomprimir el disco grande. Puede tardar bastante.',
+  'Not enough free space to import the machine disk. Free up space and try again.': 'No hay espacio suficiente para importar el disco de la máquina. Libera espacio y vuelve a intentarlo.',
+  'The disk is larger than expected. Reopen the package and check its capacity.': 'El disco es más grande de lo previsto. Vuelve a abrir el paquete y comprueba su capacidad.',
   'Original name': 'Nombre original',
   'Exported': 'Exportado',
   '{cores} cores · {memory} · {disk} disk': '{cores} núcleos · {memory} · disco {disk}',
   'Saved credentials': 'Credenciales guardadas',
   'Machine disk': 'Disco de la máquina',
   'Always creates a new profile without overwriting existing ones.': 'Siempre crea un perfil nuevo sin sobrescribir los existentes.',
+  'This full disk was exported on {source} and cannot boot on {target}. Re-export in User data only mode for cross-OS transfer.':
+    'Este disco completo se exportó en {source} y no puede arrancar en {target}. Vuelve a exportar en modo «Solo datos de usuario» para transferir entre sistemas.',
+  'Close the browser in this profile before exporting user data.': 'Cierra el navegador en este perfil antes de exportar los datos de usuario.',
+  'This disk was not shut down cleanly. Start the machine first to export user data.': 'Este disco no se apagó limpiamente. Inicia la máquina primero para exportar los datos de usuario.',
+  'Start the machine first to export its user data.': 'Inicia la máquina primero para exportar sus datos de usuario.',
+  'This profile has no user data to export yet.': 'Este perfil aún no tiene datos de usuario para exportar.',
+  'For transferring to a computer with the same architecture. Includes OS, apps, browser and files · {size} on disk.':
+    'Para transferir a un equipo con la misma arquitectura. Incluye sistema, apps, navegador y archivos · {size} en disco.',
+  'For transferring between different operating systems (macOS ↔ Windows ↔ Linux). Moves browser profile, cookies, files and accounts without the OS disk.':
+    'Para transferir entre distintos sistemas operativos (macOS ↔ Windows ↔ Linux). Lleva el perfil del navegador, cookies, archivos y cuentas sin el disco del sistema.',
+  'Close the browser in this profile first so cookies and history are saved cleanly.':
+    'Cierra primero el navegador de este perfil para guardar las cookies y el historial de forma segura.',
+  'No user data has been created for this profile yet.': 'Aún no se han creado datos de usuario para este perfil.',
+  'What to include': 'Qué incluir',
+  'Full profile (with machine disk)': 'Perfil completo (con disco de la máquina)',
+  'User data only (for other OS)': 'Solo datos de usuario (para otro SO)',
+  'Cross-OS': 'Multi-SO',
+  'Settings only': 'Solo configuración',
+  'Profile configuration, network exit, modules and keys. Creates a fresh machine on import.':
+    'Configuración del perfil, salida de red, módulos y claves. Crea una máquina nueva al importar.',
+  'Included ({size}) · restores on first start (works on any OS)':
+    'Incluidos ({size}) · se restauran al primer inicio (compatible con cualquier SO)',
+  'User data': 'Datos de usuario',
+  'User data holds every account’s folder, also those a copy does not take: those go at its first start.':
+    'Los datos de usuario incluyen las carpetas de todas las cuentas, también las que una copia no conserva: se eliminan en el primer inicio.',
+  'Profile exported with user data': 'Perfil exportado con datos de usuario',
+  'Profile imported with user data': 'Perfil importado con datos de usuario',
 }

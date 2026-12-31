@@ -61,9 +61,11 @@ fn presets_turn_telemetry_off_in_the_guest_and_at_the_exit() {
     e.ok(&["start", "preset-test"]);
 
     let on = facts(&e.ok(&["ssh", "preset-test", INSIDE]));
-    assert_eq!(on["ssh_claude"], "1", "{on:?}");
+    // Harness-specific opt-out variables are scoped to installed harnesses;
+    // DO_NOT_TRACK stays active in ssh, login shells, and sudo.
+    assert_eq!(on["ssh_claude"], "unset", "{on:?}");
     assert_eq!(on["ssh_dnt"], "1", "{on:?}");
-    assert_eq!(on["login_kimi"], "1", "{on:?}");
+    assert_eq!(on["login_kimi"], "unset", "{on:?}");
     assert_eq!(on["sudo_dnt"], "1", "{on:?}");
     // Reset before the TLS handshake or the request went anywhere.
     assert!(!["0", "60"].contains(&on["sni"].as_str()), "{on:?}");
@@ -138,8 +140,6 @@ fn presets_turn_telemetry_off_in_the_guest_and_at_the_exit() {
         [
             "export BROWSER=/usr/local/bin/x-www-browser",
             "export DO_NOT_TRACK=1",
-            "export ORCA_TELEMETRY_DISABLED=1",
-            "export T3CODE_TELEMETRY_ENABLED=false",
         ],
         "{files}"
     );

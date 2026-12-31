@@ -123,6 +123,7 @@ impl SnapshotStore for FakeSnapshots {
             created_at_secs,
             encrypted,
             size_bytes: payload.len() as u64,
+            logical_bytes: (!encrypted).then_some(payload.len() as u64),
         };
         self.items
             .borrow_mut()
@@ -132,7 +133,13 @@ impl SnapshotStore for FakeSnapshots {
         Ok(meta)
     }
 
-    fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> PortResult<()> {
+    fn restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        _: Option<&SnapshotMeta>,
+    ) -> PortResult<()> {
         if *self.fail_restore.borrow() {
             return Err("simulated swap failure".into());
         }
@@ -318,36 +325,8 @@ fn refuses_running_remote_missing_disk_mounted_container_and_encryption_mismatch
     ));
 }
 
-#[test]
-fn enforces_name_validation_and_per_profile_snapshot_cap() {
-    let env = Env::new();
-    let id = env.make_local_profile("CapTest", false);
-    env.snapshots.put_disk(&id, false, b"bytes");
-
-    assert!(matches!(
-        env.service().create_at(&id, Some("   "), 1),
-        Err(AppError::Snapshot(SnapshotError::EmptyName))
-    ));
-    assert!(matches!(
-        env.service().create_at(&id, Some("bad\nname"), 1),
-        Err(AppError::Snapshot(SnapshotError::ControlChars))
-    ));
-    assert!(matches!(
-        env.service()
-            .create_at(&id, Some(&"x".repeat(SNAPSHOT_NAME_MAX_LEN + 1)), 1),
-        Err(AppError::Snapshot(SnapshotError::NameTooLong { .. }))
-    ));
-
-    for i in 0..SNAPSHOTS_MAX_PER_PROFILE {
-        env.service()
-            .create_at(&id, Some(&format!("Snap {i}")), 1_000 + i as u64)
-            .unwrap();
-    }
-    assert!(matches!(
-        env.service().create_at(&id, Some("One too many"), 2_000),
-        Err(AppError::Snapshot(SnapshotError::TooMany { max })) if max == SNAPSHOTS_MAX_PER_PROFILE
-    ));
-}
+#[path = "snapshots_limit_tests.rs"]
+mod limit;
 
 #[test]
 fn restore_resets_applied_revision_and_harness_permissions_and_preserves_on_failure() {
@@ -371,6 +350,12 @@ fn restore_resets_applied_revision_and_harness_permissions_and_preserves_on_fail
     // Failed restore must leave `applied_revision` and `harness_permissions` untouched.
     *env.snapshots.fail_restore.borrow_mut() = true;
     assert!(env.service().restore(&id, &snap.id).is_err());
+    let svc = env.service();
+    let err = svc.restore_with_options(&id, &snap.id, true).unwrap_err();
+    let items = svc.list(&id).unwrap();
+    let saved = items.iter().find(|s| s.id != snap.id).unwrap();
+    assert!(err.to_string().contains(saved.id.as_str()));
+    assert!(err.to_string().contains("simulated swap failure"));
     let after_fail = env.store.state(&id).unwrap();
     assert_eq!(after_fail.applied_revision, Some(3));
     assert_eq!(after_fail.harness_permissions, Some(perms));
@@ -383,3 +368,6 @@ fn restore_resets_applied_revision_and_harness_permissions_and_preserves_on_fail
     assert_eq!(after_ok.applied_revision, None);
     assert_eq!(after_ok.harness_permissions, None);
 }
+
+#[path = "snapshots_project_tests.rs"]
+mod projects;

@@ -1,4 +1,4 @@
-/* Turns the path resolver on for every test at once (carried over from veil). */
+/* Turns the path resolver on for every test at once. */
 import { register } from 'node:module'
 register('./resolve.mjs', import.meta.url)
 

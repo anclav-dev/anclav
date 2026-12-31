@@ -1,4 +1,4 @@
-/* Baselines that may only shrink (carried over from veil).
+/* Baselines that may only shrink.
 
    A new project starts with no recorded findings, so for most checks the
    baseline is empty and any finding fails; only the CSS census records

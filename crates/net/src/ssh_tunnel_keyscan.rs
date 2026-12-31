@@ -14,10 +14,12 @@ use super::{ProbedHostKey, SshTunnelError, validate_host_port};
 fn key_type_rank(key_type: &str) -> Option<u8> {
     match key_type {
         "ssh-ed25519" => Some(0),
-        "ecdsa-sha2-nistp256" => Some(1),
-        "ecdsa-sha2-nistp384" => Some(2),
-        "ecdsa-sha2-nistp521" => Some(3),
-        "ssh-rsa" => Some(4),
+        "sk-ssh-ed25519@openssh.com" => Some(1),
+        "ecdsa-sha2-nistp256" => Some(2),
+        "sk-ecdsa-sha2-nistp256@openssh.com" => Some(3),
+        "ecdsa-sha2-nistp384" => Some(4),
+        "ecdsa-sha2-nistp521" => Some(5),
+        "ssh-rsa" => Some(6),
         _ => None,
     }
 }

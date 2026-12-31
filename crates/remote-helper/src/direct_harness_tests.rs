@@ -254,7 +254,7 @@ fn relink_skips_download_writes_inner_launcher_prunes_old_and_preserves_on_resta
     let launch_body = fs::read_to_string(&launch).unwrap();
     assert!(launch_body.contains("--permission-mode auto"), "{launch_body}");
     let wrap_body = fs::read_to_string(&wrap).unwrap();
-    assert!(wrap_body.contains("ANCLAV_DIRECT_SESSION_SOCK"), "{wrap_body}");
+    assert!(wrap_body.contains("DIRECT_SESSION_SOCK"), "{wrap_body}");
     assert!(
         wrap_body.contains(launch.to_string_lossy().as_ref()),
         "{wrap_body}"

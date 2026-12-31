@@ -1,4 +1,5 @@
 use super::*;
+use crate::PublicProxy;
 use crate::{ApiKey, EntryRoute, ExitSecrets, FolderId, Location, ProxyNames, ServerId, WireGuard};
 use rand::SeedableRng;
 
@@ -113,13 +114,8 @@ fn portable_profile_strips_host_bindings_and_clamps_disk_to_actual_bytes() {
     let mut with_all = PortableProfile::from_profile(&p, p.exit.clone(), true, true);
     // Forged huge declared disk_mib (500 GiB) must NOT bypass host limits when actual disk is 16 GiB.
     with_all.resources.disk_mib = 500 * 1024;
-    let mut secs = ProfileSecrets {
-        exit: ExitSecrets {
-            proxy_password: Some("pw".into()),
-            ..ExitSecrets::default()
-        },
-        ..ProfileSecrets::default()
-    };
+    let mut secs = ProfileSecrets::default();
+    secs.exit.proxy_password = Some("pw".into());
     secs.providers.insert(
         Provider::Anthropic,
         ApiKey::try_from("sk-ant-12345678".to_owned()).unwrap(),

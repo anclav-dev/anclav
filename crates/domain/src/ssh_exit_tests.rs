@@ -97,6 +97,15 @@ fn port_and_user_validation_enforces_strict_bounds() {
     }
 }
 
+fn rfc4253_key(algo: &str) -> String {
+    use base64::Engine as _;
+    let mut blob = Vec::new();
+    blob.extend_from_slice(&u32::try_from(algo.len()).unwrap().to_be_bytes());
+    blob.extend_from_slice(algo.as_bytes());
+    blob.extend_from_slice(&[1, 2, 3, 4]);
+    format!("{algo} {}", base64::engine::general_purpose::STANDARD.encode(blob))
+}
+
 #[test]
 fn host_key_validation_normalizes_and_computes_exact_openssh_fingerprint() {
     let with_comment = format!("  {SAMPLE_ED25519}  root@example.com extra  ");
@@ -117,17 +126,21 @@ fn host_key_validation_normalizes_and_computes_exact_openssh_fingerprint() {
         "sk-ssh-ed25519@openssh.com",
         "sk-ecdsa-sha2-nistp256@openssh.com",
     ] {
-        let key = format!("{algo} AQIDBA==");
+        let key = rfc4253_key(algo);
         let (norm, digest) = validate_ssh_host_key(&key).unwrap();
         assert_eq!(norm, key);
         assert!(digest.starts_with("SHA256:") && !digest.ends_with('='));
     }
 
+    let rsa_blob = rfc4253_key("ssh-rsa").split_once(' ').unwrap().1.to_owned();
+    let mismatched = format!("ssh-ed25519 {rsa_blob}");
     let nl_inj = format!("{SAMPLE_ED25519}\ninjected.host ssh-ed25519 AQIDBA==");
     let cr_inj = format!("{SAMPLE_ED25519}\r");
-    let bad_keys = [
+    for bad in [
         "",
         "ssh-ed25519",
+        "ssh-ed25519 AQIDBA==",
+        &mismatched,
         "ssh-dss AQIDBA==",
         "unknown-algo AQIDBA==",
         "ssh-ed25519 not!base64",
@@ -135,8 +148,7 @@ fn host_key_validation_normalizes_and_computes_exact_openssh_fingerprint() {
         &nl_inj,
         &cr_inj,
         "ssh-ed25519\tAQIDBA==",
-    ];
-    for bad in bad_keys {
+    ] {
         assert_eq!(
             validate_ssh_host_key(bad),
             Err(SshExitError::InvalidHostKey),
@@ -201,6 +213,8 @@ fn parse_ssh_exit_url_handles_ipv4_dns_ipv6_and_rejects_unsafe_forms() {
         ("SSH://u@Jump.Example.COM:2222", "u", "jump.example.com", 2222),
         ("ssh://root@[::1]:2222", "root", "::1", 2222),
         ("ssh://root@[2001:db8::1]", "root", "2001:db8::1", 22),
+        ("ssh://root@[2001:0db8::1]:2222", "root", "2001:db8::1", 2222),
+        ("ssh://root@[::ffff:198.51.100.10]:22", "root", "198.51.100.10", 22),
     ];
     for (url, user, host, port) in ok {
         assert_eq!(parse_ssh_exit_url(url), Ok((user.into(), host.into(), port)));
@@ -241,7 +255,9 @@ fn known_hosts_line_and_endpoint_label_format_ports_and_ipv6_correctly() {
         "jump.example.com:2222",
     );
     check("2001:db8::1", 22, "2001:db8::1", "[2001:db8::1]");
+    check("2001:0db8::1", 22, "2001:db8::1", "[2001:db8::1]");
     check("2001:db8::1", 2200, "[2001:db8::1]:2200", "[2001:db8::1]:2200");
+    check("::ffff:198.51.100.10", 22, "198.51.100.10", "198.51.100.10");
 }
 
 #[test]
@@ -267,10 +283,8 @@ fn exit_ssh_split_join_roundtrip_redacts_secrets_and_rejects_missing_secrets() {
         decoded.clone().join(ExitSecrets::default()),
         Err(ExitError::SecretMissing("the SSH exit's private key"))
     );
-    let no_pass = ExitSecrets {
-        ssh_private_key: secrets.ssh_private_key.clone(),
-        ..ExitSecrets::default()
-    };
+    let mut no_pass = ExitSecrets::default();
+    no_pass.ssh_private_key.clone_from(&secrets.ssh_private_key);
     assert_eq!(
         decoded.join(no_pass),
         Err(ExitError::SecretMissing("the SSH exit's passphrase"))
@@ -292,6 +306,7 @@ fn exit_ssh_split_join_roundtrip_redacts_secrets_and_rejects_missing_secrets() {
         host_key: SAMPLE_ED25519.into(),
         names: ProxyNames::Proxy,
         has_passphrase: false,
+        jump: None,
         server: None,
     };
     assert!(expected.is_local());
@@ -364,3 +379,6 @@ fn an_exit_on_this_computer_is_accepted() {
         assert!(line.parse::<Exit>().is_ok(), "{line}");
     }
 }
+
+#[path = "ssh_jump_tests.rs"]
+mod jump_tests;

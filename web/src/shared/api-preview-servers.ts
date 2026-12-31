@@ -28,10 +28,20 @@ export function previewExitViewOf(input: ExitInput, prev?: ExitView): ExitView {
     const hasPassphrase = input.clearPassphrase ? false : Boolean(input.passphrase || prevSsh?.hasPassphrase)
     const hostKey = input.hostKey?.trim() || prevSsh?.hostKey || MOCK_SSH_HOST_KEY
     const fingerprint = hostKey === prevSsh?.hostKey ? prevSsh.fingerprint : MOCK_SSH_FINGERPRINT
+    const jumpView = input.jump
+      ? previewExitViewOf(
+          { ...input.jump, kind: 'ssh' },
+          prevSsh?.jump ? { kind: 'ssh', hasPassword: false, ssh: { ...prevSsh.jump, names: 'proxy' } } : undefined,
+        ).ssh
+      : undefined
+    const jump = jumpView
+      ? { host: jumpView.host, port: jumpView.port, user: jumpView.user, hostKey: jumpView.hostKey, fingerprint: jumpView.fingerprint, hasPassphrase: jumpView.hasPassphrase }
+      : undefined
     return {
       kind: 'ssh',
       hasPassword: false,
       ssh: {
+        ...(jump ? { jump } : {}),
         host: input.host?.trim() || prevSsh?.host || '',
         port: input.port ?? prevSsh?.port ?? 22,
         user: input.user?.trim() || prevSsh?.user || '',
@@ -353,15 +363,18 @@ export function previewServersApi(later: <T>(value: T) => Promise<T>): ServersAp
 
 export function previewSshExitApi(later: <T>(value: T) => Promise<T>): SshExitApi {
   return {
-    probeSshExitHostKey(host, port) {
+    probeSshExitHostKey(host, port, from) {
       if (!host.trim() || port < 1 || port > 65535) {
         return Promise.reject(new CoreError({ kind: 'invalid', code: 'proxyAddress' }))
       }
-      return later({
-        keyType: 'ssh-ed25519',
-        hostKey: MOCK_SSH_HOST_KEY,
-        fingerprint: MOCK_SSH_FINGERPRINT,
-      })
+      if (from?.suppliedKey !== undefined) {
+        const [keyType, keyData] = from.suppliedKey.trim().split(/\s+/)
+        if (!keyType || !keyData) {
+          return Promise.reject(new CoreError({ kind: 'invalid', code: 'sshExit', params: { why: 'hostKey' } }))
+        }
+        return later({ keyType, hostKey: `${keyType} ${keyData}`, fingerprint: MOCK_SSH_FINGERPRINT })
+      }
+      return later({ keyType: 'ssh-ed25519', hostKey: MOCK_SSH_HOST_KEY, fingerprint: MOCK_SSH_FINGERPRINT })
     },
     pickSshExitKeyFile: () => later({ token: 'preview-ssh-key', label: 'id_ed25519' }),
     serverSshExitPrefill(serverId) {

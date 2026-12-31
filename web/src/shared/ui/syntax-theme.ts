@@ -15,7 +15,7 @@ const COMMENT = 'var(--code-comment, #737373)'
 const ADDED = 'var(--code-added-fg, #5ecc71)'
 const REMOVED = 'var(--code-removed-fg, #ff678d)'
 
-/** Theme-driven diff surface tokens matching Veil (`@pierre/diffs` `bars` + `word-alt`).
+/** Theme-driven diff surface tokens (3px change bars + word-level emphasis).
  *  Centralised here so every diff surface follows Settings → Appearance → Code live
  *  without raw colours in components or extra CSS rules. */
 export const DIFF_TOKENS = {

@@ -27,8 +27,7 @@ const TRY = ['.ts', '.tsx', '/index.ts', '/index.tsx']
 /** What the bundler's development server gives a module as `import.meta.env`. */
 const ENV = "import.meta.env ??= { DEV: true, PROD: false, MODE: 'development' };\n"
 
-/* `~/…` is `src/…`, as in vite.config.ts and tsconfig.app.json: T3 Code
-   writes its imports this way, and the files ported from it keep them. */
+/* `~/…` is `src/…`, matching the path alias in vite.config.ts and tsconfig.app.json. */
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
 /* CommonJS packages whose named exports Node cannot detect (a bundled UMD

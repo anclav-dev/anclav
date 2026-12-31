@@ -1,4 +1,4 @@
-/* The inner edge of a side panel (veil's `AppSidebar` `SidebarEdge`): the
+/* The inner edge of a side panel (`SidebarEdge`): the
    sidebar's right edge, the tools panel's left one. Drag it — wider or
    narrower within the panel's limits, double-click — normal width, arrows —
    16 px at a time. It is the panel's last element: Tab goes through the

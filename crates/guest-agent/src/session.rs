@@ -1,8 +1,9 @@
 //! The providers' keys in the user's sessions (ADR 0011). The agent keeps them in
 //! memory and hands them out on a socket in `/run` that only the user (and root)
-//! can open. The user's login shell is this binary as the session shell: it asks
-//! for the keys, sets them and runs bash with its own arguments, so every ssh
-//! session — terminals and commands alike — has them. No file holds a key.
+//! can open. sshd invokes this binary via `ForceCommand` (`session-shell`) while
+//! `/etc/passwd` keeps standard `/bin/bash`: it asks for the keys, sets them, and
+//! execs bash (or `sftp-server` for SFTP), so every ssh session — interactive,
+//! command, and SFTP alike — runs cleanly with no key on disk.
 //! Asking is also how the agent learns of each session (`activity`).
 
 use std::ffi::{OsStr, OsString};
@@ -20,15 +21,25 @@ use anclav_domain::SecretVar;
 use anyhow::{Context, Result};
 
 use crate::activity::Activity;
-use crate::system::{account, cmd};
+use crate::rules::{
+    SESSION_SHELL as SHELL, SSHD_CONFIG_DIR, SSHD_DIR_MODE, SSHD_FILE_MODE, SSHD_LOGIN_FILE,
+    SSHD_LOGIN_TEXT,
+};
+use crate::system::{account, cmd, write_if_changed};
 
-/// The name this binary runs as when it is a login shell.
+/// The name this binary runs as when invoked via sshd `ForceCommand`.
 pub const SHELL_NAME: &str = "session-shell";
-const SHELL: &str = "/usr/lib/guest-agent/session-shell";
 const SHELLS: &str = "/etc/shells";
 const SOCKET_DIR: &str = "/run/guest-agent";
 const SOCKET: &str = "/run/guest-agent/session.sock";
+const TRAVERSE_MODE: u32 = 0o711;
 const BASH: &str = "/bin/bash";
+const SFTP_SERVER_CANDIDATES: &[&str] = &[
+    "/usr/lib/openssh/sftp-server",
+    "/usr/libexec/openssh/sftp-server",
+    "/usr/lib/sftp-server",
+    "/usr/libexec/sftp-server",
+];
 /// Normalized terminal type for guest PTY sessions (avoids host terminal leaks
 /// such as `xterm-ghostty`/`xterm-kitty`/`wezterm` and broken guest terminfo).
 const GUEST_TERM: &str = "xterm-256color";
@@ -70,7 +81,7 @@ impl Keys {
 pub fn serve(keys: Arc<Keys>, user: &str, activity: Arc<Activity>) -> Result<()> {
     let (uid, gid, _) = account(user)?;
     fs::create_dir_all(SOCKET_DIR)?;
-    fs::set_permissions(SOCKET_DIR, fs::Permissions::from_mode(0o755))?;
+    fs::set_permissions(SOCKET_DIR, fs::Permissions::from_mode(TRAVERSE_MODE))?;
     match fs::remove_file(SOCKET) {
         Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
         _ => {}
@@ -93,28 +104,55 @@ pub fn serve(keys: Arc<Keys>, user: &str, activity: Arc<Activity>) -> Result<()>
     Ok(())
 }
 
-/// Makes the session shell the user's login shell; nothing changes when it is.
+/// Wires sshd `ForceCommand` to the session shell while keeping standard
+/// `/bin/bash` in `/etc/passwd` and removing any legacy entry from `/etc/shells`.
 pub fn make_login_shell(user: &str) -> Result<()> {
     let exe = std::env::current_exe().context("find the agent's binary")?;
+    let shell_dir = Path::new(SHELL).parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(shell_dir)?;
+    fs::set_permissions(shell_dir, fs::Permissions::from_mode(TRAVERSE_MODE))?;
     if fs::read_link(SHELL).ok().as_deref() != Some(exe.as_path()) {
-        fs::create_dir_all(Path::new(SHELL).parent().unwrap_or(Path::new("/")))?;
         let _ = fs::remove_file(SHELL);
         symlink(&exe, SHELL)?;
     }
-    let shells = fs::read_to_string(SHELLS).unwrap_or_default();
-    if !shells.lines().any(|l| l.trim() == SHELL) {
-        let mut f = fs::OpenOptions::new().append(true).create(true).open(SHELLS)?;
-        writeln!(f, "{SHELL}")?;
+    if let Ok(shells) = fs::read_to_string(SHELLS)
+        && let Some(cleaned) = remove_shell_entry(&shells, SHELL)
+    {
+        write_if_changed(Path::new(SHELLS), &cleaned)?;
     }
     let passwd = fs::read_to_string("/etc/passwd")?;
     let current = passwd.lines().find_map(|l| {
         let f: Vec<&str> = l.split(':').collect();
         (f.len() >= 7 && f[0] == user).then(|| f[6].to_owned())
     });
-    if current.as_deref() != Some(SHELL) {
-        cmd("usermod", &["-s", SHELL, user])?;
+    if current.as_deref() != Some(BASH) {
+        cmd("usermod", &["-s", BASH, user])?;
     }
+    ensure_sshd_login_conf()
+}
+
+fn ensure_sshd_login_conf() -> Result<()> {
+    let dir = Path::new(SSHD_CONFIG_DIR);
+    fs::create_dir_all(dir)?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(SSHD_DIR_MODE))?;
+    let file = Path::new(SSHD_LOGIN_FILE);
+    write_if_changed(file, SSHD_LOGIN_TEXT)?;
+    fs::set_permissions(file, fs::Permissions::from_mode(SSHD_FILE_MODE))?;
     Ok(())
+}
+
+fn remove_shell_entry(content: &str, entry: &str) -> Option<String> {
+    if !content.lines().any(|l| l.trim() == entry) {
+        return None;
+    }
+    let mut out = String::new();
+    for line in content.lines() {
+        if line.trim() != entry {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Some(out)
 }
 
 fn normalized_term(is_tty: bool, current: Option<&OsStr>) -> Option<&'static str> {
@@ -169,27 +207,136 @@ fn augmented_path_with(
     std::env::join_paths(dirs).ok()
 }
 
-/// The session shell: the keys from the agent (none when it does not answer),
-/// then bash with this shell's arguments, a login shell when this is one.
-pub fn shell() -> anyhow::Error {
-    let mut args = std::env::args_os();
-    let login = args.next().is_some_and(|a| a.to_string_lossy().starts_with('-'));
-    let rest: Vec<OsString> = args.collect();
-    let mut cmd = Command::new(BASH);
-    cmd.arg0(if login { "-bash" } else { "bash" })
-        .args(rest)
+#[derive(Debug, PartialEq, Eq)]
+struct ShellPlan {
+    program: PathBuf,
+    arg0: Option<OsString>,
+    args: Vec<OsString>,
+}
+
+fn plan_shell_exec(
+    argv0: Option<&OsStr>,
+    rest: &[OsString],
+    original_cmd: Option<&OsStr>,
+    sftp_candidates: &[&str],
+) -> ShellPlan {
+    if let Some(raw_cmd) = original_cmd {
+        if let Some(sftp) = plan_sftp_exec(raw_cmd, sftp_candidates) {
+            return sftp;
+        }
+        return ShellPlan {
+            program: PathBuf::from(BASH),
+            arg0: Some(OsString::from("bash")),
+            args: vec![OsString::from("-c"), raw_cmd.to_os_string()],
+        };
+    }
+    if rest.is_empty() {
+        return ShellPlan {
+            program: PathBuf::from(BASH),
+            arg0: Some(OsString::from("-bash")),
+            args: Vec::new(),
+        };
+    }
+    let login = argv0.is_some_and(|a| a.to_string_lossy().starts_with('-'));
+    ShellPlan {
+        program: PathBuf::from(BASH),
+        arg0: Some(OsString::from(if login { "-bash" } else { "bash" })),
+        args: rest.to_vec(),
+    }
+}
+
+fn plan_sftp_exec(raw_cmd: &OsStr, candidates: &[&str]) -> Option<ShellPlan> {
+    let text = raw_cmd.to_str()?.trim();
+    if text.is_empty()
+        || text.contains([
+            ';', '|', '&', '`', '$', '<', '>', '\n', '\r', '\'', '"', '\\', '(', ')', '*', '?', '[',
+            '~', '#',
+        ])
+    {
+        return None;
+    }
+    let mut parts = text.split_whitespace();
+    let first = parts.next()?;
+    let is_internal = first == "internal-sftp";
+    let is_sftp_bin = Path::new(first).file_name().and_then(OsStr::to_str) == Some("sftp-server");
+    if !is_internal && !is_sftp_bin {
+        return None;
+    }
+    let server = if is_sftp_bin && is_executable(Path::new(first)) {
+        PathBuf::from(first)
+    } else {
+        find_sftp_server(candidates)?
+    };
+    Some(ShellPlan {
+        program: server,
+        arg0: None,
+        args: parts.map(OsString::from).collect(),
+    })
+}
+
+fn find_sftp_server(candidates: &[&str]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .map(Path::new)
+        .find(|p| is_executable(p))
+        .map(Path::to_path_buf)
+}
+
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+}
+
+fn command_for_plan(
+    plan: &ShellPlan,
+    is_tty: bool,
+    current_term: Option<&OsStr>,
+    path: Option<&OsStr>,
+    secrets: Vec<(String, String)>,
+) -> Command {
+    let mut cmd = Command::new(&plan.program);
+    if let Some(arg0) = &plan.arg0 {
+        cmd.arg0(arg0);
+    }
+    cmd.args(&plan.args)
+        .env_remove("SSH_ORIGINAL_COMMAND")
+        .env_remove("SHLVL")
         .env("SHELL", BASH);
-    let current_term = std::env::var_os("TERM");
-    if let Some(term) = normalized_term(std::io::stdin().is_terminal(), current_term.as_deref()) {
+    if let Some(term) = normalized_term(is_tty, current_term) {
         cmd.env("TERM", term);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let current_path = std::env::var_os("PATH");
-    if let Some(path) = augmented_path(home.as_deref(), current_path.as_deref()) {
+    if let Some(path) = path {
         cmd.env("PATH", path);
     }
-    let err = cmd.envs(ask()).exec();
-    anyhow::Error::new(err).context("run bash")
+    cmd.envs(secrets);
+    cmd
+}
+
+/// The session shell: the keys from the agent (none when it does not answer),
+/// then `sftp-server` or bash according to `SSH_ORIGINAL_COMMAND` / argv.
+pub fn shell() -> anyhow::Error {
+    let mut args = std::env::args_os();
+    let argv0 = args.next();
+    let rest: Vec<OsString> = args.collect();
+    let original_cmd = std::env::var_os("SSH_ORIGINAL_COMMAND");
+    let plan = plan_shell_exec(
+        argv0.as_deref(),
+        &rest,
+        original_cmd.as_deref(),
+        SFTP_SERVER_CANDIDATES,
+    );
+    let current_term = std::env::var_os("TERM");
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let current_path = std::env::var_os("PATH");
+    let path = augmented_path(home.as_deref(), current_path.as_deref());
+    let mut cmd = command_for_plan(
+        &plan,
+        std::io::stdin().is_terminal(),
+        current_term.as_deref(),
+        path.as_deref(),
+        ask(),
+    );
+    let err = cmd.exec();
+    anyhow::Error::new(err).context("exec session target")
 }
 
 fn ask() -> Vec<(String, String)> {
@@ -213,48 +360,5 @@ fn ask() -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests fail by panicking")]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_tools_dir_is_appended_last_when_present_and_omitted_when_absent() {
-        let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        let local_bin = home.join(".local/bin");
-        let host_tools = tmp.path().join("host-tools/bin");
-        fs::create_dir_all(&local_bin).unwrap();
-
-        let base = OsStr::new("/usr/bin:/bin");
-        // Absent host_tools: only user bin prepended.
-        let without = augmented_path_with(Some(&home), Some(base), Some(&host_tools)).unwrap();
-        let parts: Vec<PathBuf> = std::env::split_paths(&without).collect();
-        assert_eq!(
-            parts,
-            vec![
-                local_bin.clone(),
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin")
-            ]
-        );
-        assert!(augmented_path_with(None, Some(base), Some(&host_tools)).is_none());
-
-        // Present host_tools: appended at the very end, preserving native Linux precedence.
-        fs::create_dir_all(&host_tools).unwrap();
-        let with = augmented_path_with(Some(&home), Some(base), Some(&host_tools)).unwrap();
-        let parts: Vec<PathBuf> = std::env::split_paths(&with).collect();
-        assert_eq!(
-            parts,
-            vec![
-                local_bin,
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin"),
-                host_tools.clone()
-            ]
-        );
-
-        // Already present in PATH: not duplicated.
-        let already = std::env::join_paths([Path::new("/usr/bin"), host_tools.as_path()]).unwrap();
-        assert!(augmented_path_with(None, Some(&already), Some(&host_tools)).is_none());
-    }
-}
+#[path = "session_tests.rs"]
+mod tests;

@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use anclav_domain::{
-    ExitSecrets, KeyName, PrivateKey, ProfileSecrets, ProxyId, ProxyKind, ProxyNames, ProxySecrets,
-    PublicProxy, SSH_PORT, SavedProxy, Server, ServerHost, ServerKey, ServerName, ServerUser, VaultId,
+    KeyName, PrivateKey, ProfileSecrets, ProxyId, ProxyKind, ProxyNames, ProxySecrets, PublicProxy,
+    SSH_PORT, SavedProxy, Server, ServerHost, ServerKey, ServerName, ServerUser, VaultId,
 };
 use rand::SeedableRng;
 
@@ -17,13 +17,9 @@ fn key(seed: u64) -> VaultId {
 }
 
 fn secrets(password: &str) -> ProfileSecrets {
-    ProfileSecrets {
-        exit: ExitSecrets {
-            proxy_password: Some(password.into()),
-            ..ExitSecrets::default()
-        },
-        ..ProfileSecrets::default()
-    }
+    let mut s = ProfileSecrets::default();
+    s.exit.proxy_password = Some(password.into());
+    s
 }
 
 fn items(keys: &[&VaultId]) -> Vec<MoveItem> {

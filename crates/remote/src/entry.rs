@@ -337,6 +337,13 @@ where
 
     fn start_exit_link(&self, profile: &ProfileId, exit: &mut SshExit) -> Result<bool> {
         let all = self.servers.list()?;
+        if let Some(jump) = &exit.jump {
+            exit.validate()?;
+            if anclav_app::routed_at(&all, &jump.host, jump.port).is_some() {
+                return Err("the SSH jump host requires a saved server route".into());
+            }
+            return Ok(false);
+        }
         let server = if let Some(id) = &exit.server {
             all.iter()
                 .find(|s| &s.id == id)

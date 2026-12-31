@@ -1,4 +1,4 @@
-/* Lines of a text with their numbers (veil's file view): mono 12/16, the
+/* Lines of text with their line numbers: mono 12/16, the
    numbers in a quiet column that stays put when the text scrolls sideways
    and is never selected with it. Wrapped or not; coloured where `painted`
    has a line (`use-highlight.ts`), plain after it. Hidden characters show by

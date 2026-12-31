@@ -276,3 +276,54 @@ impl anclav_app::ServerStore for Kept {
         Ok(())
     }
 }
+
+/// A server that sends back what it gets, beside sshd (what the exit reaches).
+pub fn echo() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut b = [0u8; 4];
+                if c.read_exact(&mut b).is_ok() {
+                    let _ = c.write_all(&b);
+                }
+            });
+        }
+    });
+    port
+}
+
+/// One round trip through the exit's SOCKS5 socket to the echo server.
+pub fn through_exit(socks: &Path, port: u16) -> bool {
+    let round = || -> io::Result<bool> {
+        let mut c = std::os::unix::net::UnixStream::connect(socks)?;
+        c.set_read_timeout(Some(Duration::from_secs(5)))?;
+        c.write_all(&[5, 1, 0])?;
+        let mut hello = [0u8; 2];
+        c.read_exact(&mut hello)?;
+        let p = port.to_be_bytes();
+        c.write_all(&[5, 1, 0, 1, 127, 0, 0, 1, p[0], p[1]])?;
+        let mut reply = [0u8; 10];
+        c.read_exact(&mut reply)?;
+        if reply[1] != 0 {
+            return Ok(false);
+        }
+        c.write_all(b"ping")?;
+        let mut back = [0u8; 4];
+        c.read_exact(&mut back)?;
+        Ok(&back == b"ping")
+    };
+    round().unwrap_or(false)
+}
+
+pub fn eventually(limit: Duration, mut ok: impl FnMut() -> bool) -> bool {
+    let since = Instant::now();
+    while since.elapsed() < limit {
+        if ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    false
+}

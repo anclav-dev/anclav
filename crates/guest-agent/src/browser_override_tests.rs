@@ -5,7 +5,10 @@ use flate2::write::DeflateEncoder;
 
 use super::zip::{CD_SIG, EOCD_SIG, LFH_SIG, MAX_CD_BYTES, METHOD_DEFLATE, METHOD_STORED};
 use super::*;
-use crate::browser_plan::{FONTS_VOLUME_ID, OVERRIDE_VOLUME_ID};
+use crate::browser_plan::{
+    FONTS_VOLUME_ID, LEGACY_FONTS_VOLUME_ID, LEGACY_OVERRIDE_VOLUME_ID, OVERRIDE_VOLUME_ID,
+    is_fonts_volume_id, is_override_volume_id,
+};
 
 fn make_fake_iso_with_vol_id(vol_id: &str) -> Vec<u8> {
     let pvd_at = usize::try_from(ISO_PVD_AT).unwrap();
@@ -82,17 +85,36 @@ fn make_zip(files: &[(&str, &[u8], bool, u32)]) -> Vec<u8> {
 }
 
 #[test]
-fn probes_iso_volume_id_distinguishing_fonts_and_camoufox() {
+fn probes_iso_volume_id_distinguishing_fonts_and_override_neutral_and_legacy() {
     let dir = tempfile::tempdir().unwrap();
     let fonts_iso = dir.path().join("fonts.iso");
+    let legacy_fonts_iso = dir.path().join("legacy-fonts.iso");
     let override_iso = dir.path().join("override.iso");
+    let legacy_override_iso = dir.path().join("legacy-override.iso");
     let junk = dir.path().join("junk.bin");
     fs::write(&fonts_iso, make_fake_iso_with_vol_id(FONTS_VOLUME_ID)).unwrap();
+    fs::write(&legacy_fonts_iso, make_fake_iso_with_vol_id(LEGACY_FONTS_VOLUME_ID)).unwrap();
     fs::write(&override_iso, make_fake_iso_with_vol_id(OVERRIDE_VOLUME_ID)).unwrap();
+    fs::write(
+        &legacy_override_iso,
+        make_fake_iso_with_vol_id(LEGACY_OVERRIDE_VOLUME_ID),
+    )
+    .unwrap();
     fs::write(&junk, b"hsqs-not-an-iso").unwrap();
 
-    assert_eq!(probe_iso_volume_id(&fonts_iso).as_deref(), Some("FONTS"));
-    assert_eq!(probe_iso_volume_id(&override_iso).as_deref(), Some("CAMOUFOX"));
+    let fonts_id = probe_iso_volume_id(&fonts_iso).unwrap();
+    let legacy_fonts_id = probe_iso_volume_id(&legacy_fonts_iso).unwrap();
+    let override_id = probe_iso_volume_id(&override_iso).unwrap();
+    let legacy_override_id = probe_iso_volume_id(&legacy_override_iso).unwrap();
+
+    assert_eq!(fonts_id, "MEDIA0");
+    assert_eq!(legacy_fonts_id, "FONTS");
+    assert_eq!(override_id, "MEDIA1");
+    assert_eq!(legacy_override_id, "CAMOUFOX");
+    assert!(is_fonts_volume_id(&fonts_id) && is_fonts_volume_id(&legacy_fonts_id));
+    assert!(!is_fonts_volume_id(&override_id) && !is_fonts_volume_id("OTHER"));
+    assert!(is_override_volume_id(&override_id) && is_override_volume_id(&legacy_override_id));
+    assert!(!is_override_volume_id(&fonts_id) && !is_override_volume_id("OTHER"));
     assert_eq!(probe_iso_volume_id(&junk), None);
 }
 

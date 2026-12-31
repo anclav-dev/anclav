@@ -323,16 +323,16 @@ export const koOverview: Record<string, string> = {
   "What's new in {version}": '{version}의 새로운 기능',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     '프로필과 설정은 그대로 유지됩니다. 이번 업데이트의 주요 변경 사항:',
-  '1-click local VPN & proxy detection': '원클릭 로컬 VPN 및 프록시 감지',
-  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
-    '프로필 네트워크 설정과 앱 설정에서 실행 중인 로컬 SOCKS5 및 HTTP VPN 브리지를 바로 찾아 연결합니다.',
-  'Control SSH auto-start': 'SSH 자동 시작 제어',
-  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
-    '에디터 재연결 시 꺼진 로컬 VM이 자동으로 깨어나는 것을 막고 저널에 시작 출처를 명확히 기록합니다.',
-  'Faster, safer project sync': '더 빠르고 안전한 프로젝트 동기화',
-  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
-    '변경된 폴더만 배치로 스캔하며 게스트 읽기 오류나 이름 충돌 시 로컬 파일 삭제를 방지합니다.',
-  'Linux AppImage & 3-OS polish': 'Linux AppImage 및 3개 OS 개선',
-  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
-    '오프라인 독립 실행 Linux AppImage, 깔끔한 프록시·서버 페이지네이션, 매끄러운 Windows WSL2 SSH 동기화를 적용했습니다.',
+  'Stronger profile isolation (v14 image)': '프로필 격리 강화 (v14 이미지)',
+  'Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.':
+    '프로필별 사설 서브넷, 연결 불가능한 디스크 시리얼, 숨겨진 /proc, 강화된 SSH 세션 및 중립 하드웨어 식별자를 적용했습니다.',
+  'SSH Jump Host exits': 'SSH Jump Host 출구 지원',
+  'Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.':
+    '고정된 배스천 호스트를 통해 SSH 프록시 출구를 라우팅하며 각 홉의 호스트 키 검증과 암호화된 볼트 자격 증명을 유지합니다.',
+  'Cross-OS & 256 GiB profile bundles': '크로스 OS 번들 및 최대 256 GiB 디스크',
+  'Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.':
+    'macOS, Linux, Windows 간 사용자 데이터를 이전하거나 안전한 스냅샷 복원과 함께 최대 256 GiB 스파스 디스크를 내보낼 수 있습니다.',
+  'Faster sync & safer recovery': '더 빠른 동기화와 안전한 복구',
+  'Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.':
+    '더 빠른 콘텐츠 스캔, 스냅샷 복원 후 호스트 파일 보호 및 한층 깔끔해진 Direct VPS 환경을 제공합니다.',
 }

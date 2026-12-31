@@ -2,9 +2,10 @@
 //! kept running (and restarted when `ssh` drops) until the machine stops, and
 //! stopped however the VMM ends.
 
-use std::net::ToSocketAddrs as _;
+use std::net::{IpAddr, ToSocketAddrs as _};
 use std::path::Path;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use zeroize::Zeroizing;
@@ -16,6 +17,16 @@ static SSH_TUNNEL: OnceLock<Mutex<Option<anclav_net::SshTunnel>>> = OnceLock::ne
 
 fn ssh_tunnel_slot() -> &'static Mutex<Option<anclav_net::SshTunnel>> {
     SSH_TUNNEL.get_or_init(|| Mutex::new(None))
+}
+
+/// Reconnect counter for the active SSH exit tunnel, if one is running.
+pub(crate) fn ssh_reconnects() -> Option<Arc<AtomicU64>> {
+    SSH_TUNNEL
+        .get()?
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map(anclav_net::SshTunnel::reconnects)
 }
 
 /// Stops any active host-side SSH exit tunnel and removes its PID/work files.
@@ -50,6 +61,7 @@ pub(crate) fn ssh_exit(ssh: &SshExit, run_dir: &Path, link: bool) -> Result<ancl
     let pid_file = run_dir.join(anclav_net::SSH_EXIT_PID_FILE);
     anclav_net::reap_orphan_ssh_tunnel(&pid_file);
     let cfg = anclav_net::SshTunnelConfig {
+        jump: ssh.jump.clone(),
         host: ssh.host.clone(),
         port: ssh.port,
         user: ssh.user.clone(),
@@ -74,10 +86,22 @@ pub(crate) fn ssh_exit(ssh: &SshExit, run_dir: &Path, link: bool) -> Result<ancl
         ProxyNames::Host => anclav_net::Names::Host,
     };
     // The server's own addresses, as `ssh` found them: never a guest's
-    // destination. Behind its link the link resolves its name: nothing is
-    // asked of this computer's resolver here.
+    // destination. Behind a link, the link resolves its name. Behind a jump
+    // host, resolve only the bastion (never the target hostname locally) and
+    // also block the target if it is already an IP literal.
     let server = if link {
         Vec::new()
+    } else if let Some(jump) = &ssh.jump {
+        let mut addrs: Vec<IpAddr> = (jump.host.as_str(), jump.port)
+            .to_socket_addrs()
+            .map(|a| a.map(|a| a.ip()).collect())
+            .unwrap_or_default();
+        if let Ok(ip) = ssh.host.parse::<IpAddr>()
+            && !addrs.contains(&ip)
+        {
+            addrs.push(ip);
+        }
+        addrs
     } else {
         (ssh.host.as_str(), ssh.port)
             .to_socket_addrs()

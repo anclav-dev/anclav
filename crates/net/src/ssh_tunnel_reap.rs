@@ -1,8 +1,9 @@
 //! Reaping an `SSH` exit tunnel left behind by a `VMM` that died with `SIGKILL`.
 //!
-//! A tunnel is ours only when its `ps` line is `ssh ... -D <run_dir>/ssh-exit-*`,
-//! its socket in a work directory inside the same run directory as the PID file,
-//! so a reused PID never hits another profile's tunnel or the person's own `ssh -D`.
+//! A tunnel is ours only when its `ps` line is `ssh ... -D <run_dir>/s-*`
+//! (or legacy `ssh-exit-*`), its socket in a work directory inside the same run
+//! directory as the PID file, so a reused PID never hits another profile's
+//! tunnel or the person's own `ssh -D`.
 
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -18,7 +19,8 @@ use super::ops::clean_command;
 
 const STOP_GRACE: Duration = Duration::from_millis(500);
 const STOP_POLL: Duration = Duration::from_millis(25);
-pub(super) const WORK_PREFIX: &str = "ssh-exit-";
+pub(super) const WORK_PREFIX: &str = "s-";
+const LEGACY_WORK_PREFIX: &str = "ssh-exit-";
 
 /// Whether a `ps -o args=` line is our tunnel's `ssh` (`-D <socket>`) or its
 /// `ssh-agent` (`-a <socket>`), its socket in a work directory in `run_dir`.
@@ -26,10 +28,14 @@ pub(super) fn is_ssh_tunnel_args(args: &str, run_dir: &Path) -> bool {
     let Some(program) = args.split_whitespace().next() else {
         return false;
     };
-    let dir = format!("{}/{WORK_PREFIX}", run_dir.to_string_lossy());
+    let matches_prefix = |flag: &str| {
+        [WORK_PREFIX, LEGACY_WORK_PREFIX]
+            .iter()
+            .any(|prefix| args.contains(&format!("{flag} {}/{prefix}", run_dir.to_string_lossy())))
+    };
     match Path::new(program).file_name().and_then(|n| n.to_str()) {
-        Some("ssh") => args.contains(&format!("-D {dir}")),
-        Some("ssh-agent") => args.contains(&format!("-a {dir}")),
+        Some("ssh") => matches_prefix("-D"),
+        Some("ssh-agent") => matches_prefix("-a"),
         _ => false,
     }
 }
@@ -57,7 +63,7 @@ fn read_pids(pid_file: &Path) -> Vec<u32> {
     };
     let _ = file.take(64).read_to_string(&mut text);
     text.lines()
-        .take(2)
+        .take(3)
         .filter_map(|l| l.trim().parse::<u32>().ok().filter(|p| *p > 1))
         .collect()
 }
@@ -82,7 +88,7 @@ fn terminate(raw_pid: u32, run_dir: &Path) {
     }
 }
 
-/// Removes leftover `ssh-exit-*` work directories (never following symlinks).
+/// Removes leftover `s-*` (and legacy `ssh-exit-*`) work directories (never following symlinks).
 fn remove_stale_work_dirs(run_dir: &Path) {
     let Ok(entries) = fs::read_dir(run_dir) else {
         return;
@@ -92,7 +98,7 @@ fn remove_stale_work_dirs(run_dir: &Path) {
         if entry
             .file_name()
             .to_str()
-            .is_some_and(|n| n.starts_with(WORK_PREFIX))
+            .is_some_and(|n| n.starts_with(WORK_PREFIX) || n.starts_with(LEGACY_WORK_PREFIX))
             && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir())
         {
             let _ = fs::remove_dir_all(&path);

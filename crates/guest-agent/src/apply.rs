@@ -3,7 +3,7 @@
 //! with the same device changes nothing, and finishes a run that failed halfway.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use anclav_domain::GuestAddressing;
@@ -11,10 +11,11 @@ use anclav_guest_protocol::GuestDevice;
 use anyhow::{Context, Result, bail};
 
 use crate::network;
-use crate::rules::{self, UserStep};
+use crate::rules::{self, SSHD_CONFIG_DIR, SSHD_DIR_MODE, SSHD_FILE_MODE, UserStep};
 use crate::system::{cmd, write_if_changed};
 
 const STATE_DIR: &str = "/var/lib/guest-agent";
+const STATE_DIR_MODE: u32 = 0o700;
 const REVISION_FILE: &str = "/var/lib/guest-agent/revision";
 /// The machine-id the disk's GUID and the ssh host keys were made for.
 const DISK_ID_MARK: &str = "/var/lib/guest-agent/disk-id-set";
@@ -37,9 +38,41 @@ pub fn apply(d: &GuestDevice, addressing: &GuestAddressing) -> Result<()> {
     ssh_host_keys(d, &previous_id).context("ssh host keys")?;
     disk(d, &previous_id).context("disk")?;
     network::apply(addressing).context("network")?;
-    fs::create_dir_all(STATE_DIR)?;
+    ensure_state_dir()?;
     write_if_changed(Path::new(REVISION_FILE), &format!("{}\n", d.revision))?;
+    harden_state_and_ssh_dirs()?;
     cmd("sync", &[])?;
+    Ok(())
+}
+
+fn ensure_state_dir() -> Result<()> {
+    fs::create_dir_all(STATE_DIR)?;
+    fs::set_permissions(STATE_DIR, fs::Permissions::from_mode(STATE_DIR_MODE))?;
+    Ok(())
+}
+
+/// Tightens `/var/lib/guest-agent` (`0o700`) and `/etc/ssh/sshd_config.d`
+/// (`0o700` dir, `0o600` files) on both newly provisioned and existing disks.
+pub fn harden_state_and_ssh_dirs() -> Result<()> {
+    let state = Path::new(STATE_DIR);
+    if state.is_dir() {
+        fs::set_permissions(state, fs::Permissions::from_mode(STATE_DIR_MODE))?;
+    }
+    harden_sshd_config_dir()
+}
+
+fn harden_sshd_config_dir() -> Result<()> {
+    let dir = Path::new(SSHD_CONFIG_DIR);
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(SSHD_DIR_MODE))?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            fs::set_permissions(entry.path(), fs::Permissions::from_mode(SSHD_FILE_MODE))?;
+        }
+    }
     Ok(())
 }
 
@@ -69,7 +102,7 @@ fn read_mark(path: &str) -> Option<String> {
 }
 
 fn write_mark(path: &str, d: &GuestDevice) -> Result<()> {
-    fs::create_dir_all(STATE_DIR)?;
+    ensure_state_dir()?;
     write_if_changed(Path::new(path), d.machine_id.as_str())?;
     Ok(())
 }
@@ -246,10 +279,12 @@ fn disk(d: &GuestDevice, previous_id: &str) -> Result<()> {
     if current.trim() != fs_uuid {
         cmd("tune2fs", &["-U", fs_uuid, &r.partition])?;
     }
-    write_if_changed(
-        Path::new("/etc/fstab"),
-        &format!("UUID={fs_uuid} / ext4 errors=remount-ro,discard 0 1\n"),
-    )?;
+    let root_line = format!("UUID={fs_uuid} / ext4 errors=remount-ro,discard 0 1");
+    let fstab = rules::update_fstab(
+        &fs::read_to_string("/etc/fstab").unwrap_or_default(),
+        &root_line,
+    );
+    write_if_changed(Path::new("/etc/fstab"), &fstab)?;
     Ok(())
 }
 

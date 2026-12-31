@@ -189,6 +189,8 @@ fn ssh_is_started_again_when_it_drops_and_the_tunnel_comes_back() {
     let (bin, _) = fake_ssh(tmp.path(), "177");
     let base = run_dir(tmp.path(), "run");
     let mut tunnel = start(&base, &cfg(tmp.path(), None), &bin, None).unwrap();
+    let reconnects = tunnel.reconnects();
+    assert_eq!(reconnects.load(std::sync::atomic::Ordering::Acquire), 0);
     let first = tunnel.pid().unwrap();
     let _ = kill_process(
         Pid::from_raw(i32::try_from(first).unwrap()).unwrap(),
@@ -203,6 +205,7 @@ fn ssh_is_started_again_when_it_drops_and_the_tunnel_comes_back() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(tunnel.is_alive());
+    assert!(reconnects.load(std::sync::atomic::Ordering::Acquire) >= 1);
     tunnel.stop();
     assert!(!tunnel.is_alive());
 }
@@ -252,13 +255,15 @@ fn a_failing_ssh_cleans_up_and_never_reports_key_lines() {
     .unwrap();
     fs::set_permissions(&bin, Permissions::from_mode(0o700)).unwrap();
     let base = run_dir(tmp.path(), "run");
-    let err = start(&base, &cfg(tmp.path(), None), &bin, None).unwrap_err();
+    let pid_file = tmp.path().join(SSH_EXIT_PID_FILE);
+    let err = start(&base, &cfg(tmp.path(), None), &bin, Some(&pid_file)).unwrap_err();
     assert!(matches!(
         err,
         SshTunnelError::StartupFailed(ref msg)
             if msg.contains("Host key verification failed.") && !msg.contains("PRIVATE KEY")
     ));
     assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+    assert!(!pid_file.exists(), "pid_file must be removed on launch failure");
 
     let hang = tmp.path().join("fake-ssh-hang");
     fs::write(&hang, "#!/bin/sh\nexec sleep 60\n").unwrap();
@@ -266,12 +271,13 @@ fn a_failing_ssh_cleans_up_and_never_reports_key_lines() {
     let err = SshTunnel::start_inner(
         &base,
         &cfg(tmp.path(), None),
-        None,
+        Some(&pid_file),
         hang.as_os_str(),
         Duration::from_millis(300),
     );
     assert!(matches!(err, Err(SshTunnelError::StartupTimeout)));
     assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+    assert!(!pid_file.exists(), "pid_file must be removed on startup timeout");
 }
 
 #[test]

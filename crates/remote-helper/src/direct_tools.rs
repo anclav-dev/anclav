@@ -37,7 +37,9 @@ pub const HOST_BUILD_PATH_FILE: &str = "host-build.path";
 /// Live JSON list of enabled computer tool names read by `host-tools-mcp`.
 pub const COMPUTER_TOOLS_FILE: &str = "computer-tools.json";
 /// Per-user launchers directory appended to the end of `PATH` in `env-<id>.sh`.
-pub const HOST_TOOLS_BIN_REL: &str = ".local/share/anclav/host-tools/bin";
+pub const HOST_TOOLS_BIN_REL: &str = ".local/share/dev-tools/bin";
+/// Legacy launchers directory cleaned up during sync and teardown.
+pub(super) const LEGACY_HOST_TOOLS_BIN_REL: &str = ".local/share/anclav/host-tools/bin";
 /// Per-user binary directory holding tagged `host-build` and `host-tools-mcp` shims.
 pub const LOCAL_BIN_REL: &str = ".local/bin";
 /// Forwarder CLI binary name under `~/.local/bin`.

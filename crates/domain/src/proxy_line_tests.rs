@@ -109,6 +109,10 @@ fn percent_encoding_carries_a_colon_or_an_at_in_the_login() {
 
 #[test]
 fn a_password_may_hold_what_the_form_allows() {
+    assert_eq!(ok("proxy.example:1080:user:pw/").password.as_deref(), Some("pw/"));
+    assert_eq!(ok("proxy.example:1080@user:pw/").password.as_deref(), Some("pw/"));
+    assert_eq!(ok("user:pw@proxy.example:1080/").password.as_deref(), Some("pw"));
+    assert_eq!(ok("proxy.example:1080/").port, 1080);
     // The address follows the last @; a password may hold a colon after the first.
     assert_eq!(ok("user:p@ss:w@1.2.3.4:1080").password.as_deref(), Some("p@ss:w"));
     // In the colon form the password is everything after the third colon.
@@ -249,4 +253,29 @@ fn parse_many_rejects_user_without_password() {
     assert_eq!(res.invalid[0].line_number, 1);
     assert_eq!(res.invalid[0].error, ProxyLineError::PasswordMissing);
     assert!(!res.invalid[0].error.to_string().contains("alice"));
+}
+
+#[test]
+fn explicit_urls_never_guess_which_side_is_the_server() {
+    assert_eq!(
+        ok("socks5h://192.0.2.1:1234@proxy.example:1080"),
+        parsed(
+            Some(ProxyKind::Socks5),
+            "proxy.example",
+            1080,
+            Some(("192.0.2.1", "1234"))
+        )
+    );
+    for delimiter in ['#', '/', '?'] {
+        assert_eq!(
+            bad(&format!("socks5h://alex:123{delimiter}rest@proxy.example:1080")),
+            ProxyLineError::Escape
+        );
+    }
+    assert_eq!(
+        ok("socks5h://alex:%20%23%2F%3F%25%20@proxy.example:1080")
+            .password
+            .as_deref(),
+        Some(" #/?% ")
+    );
 }

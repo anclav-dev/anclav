@@ -44,18 +44,18 @@ impl BootEntry {
 
     /// Extracts secrets for `VmSecrets::entry` (never written to `spec.json`).
     pub fn secrets(&self) -> ExitSecrets {
+        let mut secrets = ExitSecrets::default();
         match self {
-            Self::Http(p) | Self::Socks5(p) => ExitSecrets {
-                proxy_password: p.auth().map(|c| c.password.clone()),
-                ..ExitSecrets::default()
-            },
-            Self::WireGuard(w) => ExitSecrets {
-                wg_private_key: Some(w.private_key.clone()),
-                wg_preshared_key: w.preshared_key.clone(),
-                ..ExitSecrets::default()
-            },
-            Self::Direct | Self::Tor { .. } | Self::UnixSocks5 { .. } => ExitSecrets::default(),
+            Self::Http(p) | Self::Socks5(p) => {
+                secrets.proxy_password = p.auth().map(|c| c.password.clone());
+            }
+            Self::WireGuard(w) => {
+                secrets.wg_private_key = Some(w.private_key.clone());
+                secrets.wg_preshared_key.clone_from(&w.preshared_key);
+            }
+            Self::Direct | Self::Tor { .. } | Self::UnixSocks5 { .. } => {}
         }
+        secrets
     }
 }
 

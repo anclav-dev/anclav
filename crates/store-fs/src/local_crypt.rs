@@ -154,6 +154,9 @@ impl LocalCrypt for HdiutilLocalCrypt {
     }
 
     fn mount(&self, id: &ProfileId, key: &DiskKey) -> Result<PathBuf, AppError> {
+        let profile_dir = self.layout.profile(id);
+        crate::snapshots::undo_interrupted_restore(&profile_dir)
+            .map_err(|e| crypt_err(format!("cannot recover interrupted restore: {e}")))?;
         #[cfg(target_os = "macos")]
         {
             crate::local_crypt_macos::mount(&self.layout, id, key, || self.mounted_at(id))

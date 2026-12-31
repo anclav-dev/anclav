@@ -36,6 +36,14 @@ pub enum SnapshotError {
     NotFound(SnapshotId),
     #[error("start the machine once to initialize its disk before creating a snapshot")]
     NoDisk,
+    #[error(
+        "this older snapshot has no recorded disk length and may be incomplete. Retry with --with-backup to save the current disk before restoring"
+    )]
+    BackupRequired,
+    #[error("snapshot disk is empty or differs from its recorded size")]
+    InvalidDiskSize,
+    #[error("restore did not finish. Backup snapshot ID: {id}. {reason}")]
+    RestoreAfterBackup { id: SnapshotId, reason: String },
     #[error("snapshot encryption state does not match the profile")]
     EncryptionMismatch,
     #[error("encrypted container is currently mounted; detach it first")]
@@ -134,7 +142,11 @@ pub struct SnapshotMeta {
     pub name: String,
     pub created_at_secs: u64,
     pub encrypted: bool,
+    /// Allocated space, which can be much smaller than the disk image.
     pub size_bytes: u64,
+    /// Original length of disk.raw. Older snapshots and encrypted bundles omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logical_bytes: Option<u64>,
 }
 
 #[cfg(test)]
@@ -220,6 +232,7 @@ mod tests {
             created_at_secs: 1_700_000_000,
             encrypted: true,
             size_bytes: 4096,
+            logical_bytes: None,
         };
         let raw = serde_json::to_string(&meta).unwrap();
         let parsed: SnapshotMeta = serde_json::from_str(&raw).unwrap();

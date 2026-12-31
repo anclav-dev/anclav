@@ -154,10 +154,14 @@ export function eventWords(e: MachineEventRow): string {
     case 'host_build_changed': return hostBuildChanged(e)
     case 'profile_exported': return fact(e, 'disk') === 'yes'
       ? t('Profile exported with disk')
-      : t('Profile exported')
+      : fact(e, 'user_data') === 'yes'
+        ? t('Profile exported with user data')
+        : t('Profile exported')
     case 'profile_imported': return fact(e, 'disk') === 'yes'
       ? t('Profile imported with disk')
-      : t('Profile imported')
+      : fact(e, 'user_data') === 'yes'
+        ? t('Profile imported with user data')
+        : t('Profile imported')
     case 'tool_ran': return toolRan(e)
   }
 }

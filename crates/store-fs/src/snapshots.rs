@@ -11,6 +11,11 @@
 
 #[path = "snapshots_clone.rs"]
 mod clone;
+#[path = "snapshots_recovery.rs"]
+mod recovery;
+
+use recovery::has_any_live_disk;
+pub(crate) use recovery::undo_interrupted_restore;
 
 use std::fs::{self, DirBuilder, File};
 use std::io;
@@ -35,6 +40,7 @@ use crate::local_crypt::{VAULT_BUNDLE, bundle_allocated_bytes};
 
 /// Metadata file inside each committed snapshot directory.
 const META_FILE: &str = "meta.json";
+const BACKUP_PREFIX: &str = ".pre-restore-backup-";
 /// Process-wide sequence number for unique staging/backup sibling names.
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -124,11 +130,18 @@ impl SnapshotStore for FsSnapshots {
         let root = self.layout.snapshots(id);
         reject_symlink(&root)?;
         let snap_dir = root.join(snapshot_id.as_str());
-        read_snapshot_meta(&snap_dir, snapshot_id)
+        let meta = read_snapshot_meta(&snap_dir, snapshot_id)?;
+        if let Some(raw) = meta.as_ref().filter(|m| !m.encrypted) {
+            // Reject known damage before creating a backup. Recheck when copying.
+            clone::check_disk_len(&snap_dir.join(DISK_FILE), raw.logical_bytes)?;
+        }
+        Ok(meta)
     }
 
     fn has_disk(&self, id: &ProfileId, encrypted: bool) -> Result<bool> {
-        reject_symlink(&self.layout.profile(id))?;
+        let profile_dir = self.layout.profile(id);
+        reject_symlink(&profile_dir)?;
+        undo_interrupted_restore(&profile_dir)?;
         let live = self.live_path(id, encrypted);
         match fs::symlink_metadata(&live) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -168,12 +181,13 @@ impl SnapshotStore for FsSnapshots {
 
         let result: Result<SnapshotMeta> = (|| {
             let dst_payload = staging.join(Self::payload_name(encrypted));
-            let size_bytes = if encrypted {
+            let (size_bytes, logical_bytes) = if encrypted {
                 cow_clone_bundle(&live, &dst_payload)?;
-                bundle_allocated_bytes(&dst_payload)?
+                (bundle_allocated_bytes(&dst_payload)?, None)
             } else {
-                cow_clone_file(&live, &dst_payload)?;
-                allocated_bytes(&fs::symlink_metadata(&dst_payload)?)
+                let len = fs::symlink_metadata(&live)?.len();
+                let copied = clone::clone_raw_disk(&live, &dst_payload, len)?;
+                (allocated_bytes(&copied), Some(len))
             };
             let meta = SnapshotMeta {
                 id: snapshot_id.clone(),
@@ -181,6 +195,7 @@ impl SnapshotStore for FsSnapshots {
                 created_at_secs,
                 encrypted,
                 size_bytes,
+                logical_bytes,
             };
             let meta_path = staging.join(META_FILE);
             json::write(&meta_path, &meta)?;
@@ -197,9 +212,16 @@ impl SnapshotStore for FsSnapshots {
         result
     }
 
-    fn restore(&self, id: &ProfileId, snapshot_id: &SnapshotId, encrypted: bool) -> Result<()> {
+    fn restore(
+        &self,
+        id: &ProfileId,
+        snapshot_id: &SnapshotId,
+        encrypted: bool,
+        backup: Option<&SnapshotMeta>,
+    ) -> Result<()> {
         let profile_dir = self.layout.profile(id);
         reject_symlink(&profile_dir)?;
+        undo_interrupted_restore(&profile_dir)?;
         let snapshots_root = self.layout.snapshots(id);
         reject_symlink(&snapshots_root)?;
         let snap_dir = snapshots_root.join(snapshot_id.as_str());
@@ -209,14 +231,26 @@ impl SnapshotStore for FsSnapshots {
         let live = self.live_path(id, encrypted);
         let tag = unique_tag();
         let staged = profile_dir.join(format!(".restore-{}-{tag}", snapshot_id.as_str()));
-        let pre_backup = profile_dir.join(format!(".pre-restore-backup-{tag}"));
+        let pre_backup = profile_dir.join(format!("{BACKUP_PREFIX}{tag}"));
 
         let clone_res = if encrypted {
             cow_clone_bundle(&snap_payload, &staged)
         } else {
-            cow_clone_file(&snap_payload, &staged)
+            let meta = read_snapshot_meta(&snap_dir, snapshot_id)?
+                .filter(|m| !m.encrypted)
+                .ok_or("missing or invalid disk snapshot metadata")?;
+            match meta.logical_bytes {
+                Some(len) => clone::clone_raw_disk(&snap_payload, &staged, len).map(|_| ()),
+                None => clone::clone_legacy_disk(&snap_payload, &staged, &live, backup),
+            }
         };
         if let Err(err) = clone_res {
+            remove_path_best_effort(&staged);
+            return Err(err);
+        }
+        if let Some(saved) = backup
+            && let Err(err) = clone::verify_backup(&snapshots_root, &live, saved)
+        {
             remove_path_best_effort(&staged);
             return Err(err);
         }
@@ -247,6 +281,10 @@ impl SnapshotStore for FsSnapshots {
         Ok(true)
     }
 
+    fn recover_before_encryption(&self, id: &ProfileId) -> Result<()> {
+        recovery::recover_before_encryption(self, id)
+    }
+
     fn purge_stale_temp_dirs(&self, id: &ProfileId) -> Result<()> {
         let profile_dir = self.layout.profile(id);
         reject_symlink(&profile_dir)?;
@@ -262,7 +300,7 @@ impl SnapshotStore for FsSnapshots {
         let has_live = has_any_live_disk(&profile_dir);
         purge_matching_entries(
             &profile_dir,
-            |n| n.starts_with(".restore-") || (has_live && n.starts_with(".pre-restore-backup-")),
+            |n| has_live && (n.starts_with(".restore-") || n.starts_with(BACKUP_PREFIX)),
             &mut errors,
         )?;
         if errors.is_empty() {
@@ -271,49 +309,6 @@ impl SnapshotStore for FsSnapshots {
             Err(errors.join("; ").into())
         }
     }
-}
-
-/// A restore swaps the live disk out to `.pre-restore-backup-*` and the
-/// snapshot's copy in with two renames; one cut short between them (a crash, a
-/// power loss) leaves no live disk. The backup goes back in place: the machine
-/// boots as it was before the restore, never on a fresh empty disk. Run under
-/// the profile's lock (every restore holds it); `true` when it put one back.
-pub(crate) fn undo_interrupted_restore(profile_dir: &Path) -> io::Result<bool> {
-    if has_any_live_disk(profile_dir) {
-        return Ok(false);
-    }
-    let entries = match fs::read_dir(profile_dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let newest = entries
-        .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|n| n.starts_with(".pre-restore-backup-"))
-        })
-        .filter_map(|e| {
-            let meta = fs::symlink_metadata(e.path()).ok()?;
-            (!meta.file_type().is_symlink()).then(|| (meta.modified().ok(), meta.is_dir(), e.path()))
-        })
-        .max_by_key(|(modified, _, _)| *modified);
-    let Some((_, is_bundle, backup)) = newest else {
-        return Ok(false);
-    };
-    let live = profile_dir.join(if is_bundle { VAULT_BUNDLE } else { DISK_FILE });
-    fs::rename(backup, live)?;
-    sync_path(profile_dir)?;
-    Ok(true)
-}
-
-fn has_any_live_disk(profile_dir: &Path) -> bool {
-    let raw_ok = fs::symlink_metadata(profile_dir.join(DISK_FILE))
-        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file());
-    let enc_ok = fs::symlink_metadata(profile_dir.join(VAULT_BUNDLE))
-        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_dir());
-    raw_ok || enc_ok
 }
 
 fn purge_matching_entries(

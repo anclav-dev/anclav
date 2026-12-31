@@ -1,6 +1,6 @@
 /* Settings → Appearance → Code: syntax theme with live 4-line code + diff
    preview, installed monospace font picker with custom «Other…» input, and
-   code size (11..16 px). Matches veil's Code section layout. */
+   code size (11..16 px). */
 import { useMemo, useState } from 'react'
 import { ALargeSmallIcon, CodeIcon, PaletteIcon } from 'lucide-react'
 

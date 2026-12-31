@@ -12,36 +12,32 @@ use std::path::Path;
 
 use anclav_domain::ProfileId;
 
+use crate::bundle::PENDING_USER_DATA_FILE;
 use crate::disks::{DISK_FILE, ENCRYPTED_DISK_FILE, allocated_bytes};
 use crate::disks_migrate::{check_volume_free_space, reject_symlink, sparse_copy_atomic};
 use crate::layout::Layout;
 
 type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 
-/// Clones `<src>/disk.raw` to `<dst>/disk.raw` (`0o600`, APFS `CoW` when on the same volume,
-/// Time Machine excluded). Returns `Ok(false)` when `src` has no `disk.raw` yet.
-pub(crate) fn clone_unencrypted_disk(layout: &Layout, src: &ProfileId, dst: &ProfileId) -> Result<bool> {
-    let src_dir = layout.profile(src);
-    let dst_dir = layout.profile(dst);
-    reject_symlink(&src_dir)?;
-    reject_symlink(&dst_dir)?;
-
-    let src_path = src_dir.join(DISK_FILE);
+/// Copies `file_name` atomically from `src_dir` to `dst_dir` (`0o600`, `O_NOFOLLOW`,
+/// `sync_all`, Time Machine excluded). Returns `Ok(false)` when absent in `src_dir`.
+fn copy_profile_file(src_dir: &Path, dst_dir: &Path, file_name: &str) -> Result<bool> {
+    let src_path = src_dir.join(file_name);
     match fs::symlink_metadata(&src_path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.into()),
         Ok(meta) if meta.file_type().is_symlink() => {
-            return Err("refusing symlink at source disk path".into());
+            return Err(format!("refusing symlink at source {file_name} path").into());
         }
         Ok(meta) if !meta.is_file() => {
-            return Err("source disk path is not a regular file".into());
+            return Err(format!("source {file_name} path is not a regular file").into());
         }
         Ok(_) => {}
     }
 
-    crate::json::private_dir(&dst_dir)?;
-    let tmp_path = dst_dir.join(format!(".{DISK_FILE}.copying"));
-    let dst_path = dst_dir.join(DISK_FILE);
+    crate::json::private_dir(dst_dir)?;
+    let tmp_path = dst_dir.join(format!(".{file_name}.copying"));
+    let dst_path = dst_dir.join(file_name);
     reject_symlink(&tmp_path)?;
     reject_symlink(&dst_path)?;
     if let Ok(meta) = fs::symlink_metadata(&tmp_path)
@@ -53,7 +49,7 @@ pub(crate) fn clone_unencrypted_disk(layout: &Layout, src: &ProfileId, dst: &Pro
     let copied: Result<()> = (|| {
         crate::snapshots::cow_clone_file(&src_path, &tmp_path)?;
         fs::rename(&tmp_path, &dst_path)?;
-        let _ = crate::snapshots::sync_path(&dst_dir);
+        let _ = crate::snapshots::sync_path(dst_dir);
         let _ = crate::backup::exclude(&dst_path);
         Ok(())
     })();
@@ -62,6 +58,21 @@ pub(crate) fn clone_unencrypted_disk(layout: &Layout, src: &ProfileId, dst: &Pro
         return Err(err);
     }
     Ok(true)
+}
+
+/// Clones `<src>/disk.raw` and any unapplied `<src>/pending-data.tar.gz` to `<dst>/`
+/// (`0o600`, APFS `CoW` when on the same volume, Time Machine excluded).
+/// Returns `Ok(false)` when `src` has neither `disk.raw` nor `pending-data.tar.gz`.
+pub(crate) fn clone_unencrypted_disk(layout: &Layout, src: &ProfileId, dst: &ProfileId) -> Result<bool> {
+    let src_dir = layout.profile(src);
+    let dst_dir = layout.profile(dst);
+    reject_symlink(&src_dir)?;
+    reject_symlink(&dst_dir)?;
+    crate::snapshots::undo_interrupted_restore(&src_dir)?;
+
+    let copied_disk = copy_profile_file(&src_dir, &dst_dir, DISK_FILE)?;
+    let copied_pending = copy_profile_file(&src_dir, &dst_dir, PENDING_USER_DATA_FILE)?;
+    Ok(copied_disk || copied_pending)
 }
 
 /// Sparsely copies `<src_mount_dir>/data.img` into `<dst_mount_dir>/data.img` (`0o600`),
@@ -216,5 +227,46 @@ mod tests {
         assert_eq!(meta.len(), total);
         assert_eq!(meta.permissions().mode() & 0o777, PRIVATE_FILE);
         assert_eq!(fs::read(&dst_img).unwrap(), fs::read(&src_img).unwrap());
+    }
+
+    #[test]
+    fn clone_unencrypted_disk_copies_pending_user_data_with_0600_and_recovers_interrupted_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path());
+        let src = ProfileId::try_from("v3-import").unwrap();
+        let dst = ProfileId::try_from("v3-clone").unwrap();
+        fs::create_dir_all(layout.profile(&src)).unwrap();
+        fs::create_dir_all(layout.profile(&dst)).unwrap();
+
+        let src_pending = layout.profile(&src).join(PENDING_USER_DATA_FILE);
+        fs::write(&src_pending, b"pending-home-tar-gz").unwrap();
+        fs::set_permissions(&src_pending, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let disks = FsDisks::new(layout.clone());
+        assert!(disks.clone_disk(&src, &dst).unwrap());
+        let dst_pending = layout.profile(&dst).join(PENDING_USER_DATA_FILE);
+        assert_eq!(fs::read(&dst_pending).unwrap(), b"pending-home-tar-gz");
+        assert_eq!(
+            fs::symlink_metadata(&dst_pending).unwrap().permissions().mode() & 0o777,
+            PRIVATE_FILE
+        );
+        assert!(!layout.profile(&dst).join(DISK_FILE).exists());
+
+        // Symlinked pending-data.tar.gz must be rejected.
+        let bad_src = ProfileId::try_from("v3-sym").unwrap();
+        let bad_dst = ProfileId::try_from("v3-sym-dst").unwrap();
+        fs::create_dir_all(layout.profile(&bad_src)).unwrap();
+        std::os::unix::fs::symlink(&src_pending, layout.profile(&bad_src).join(PENDING_USER_DATA_FILE))
+            .unwrap();
+        assert!(disks.clone_disk(&bad_src, &bad_dst).is_err());
+
+        // Interrupted restore backup on source is recovered before cloning.
+        let rec_src = ProfileId::try_from("rec-src").unwrap();
+        let rec_dst = ProfileId::try_from("rec-dst").unwrap();
+        fs::create_dir_all(layout.profile(&rec_src)).unwrap();
+        fs::write(layout.profile(&rec_src).join(".pre-restore-backup-1"), b"recovered-disk").unwrap();
+        assert!(disks.clone_disk(&rec_src, &rec_dst).unwrap());
+        assert_eq!(fs::read(layout.profile(&rec_src).join(DISK_FILE)).unwrap(), b"recovered-disk");
+        assert_eq!(fs::read(layout.profile(&rec_dst).join(DISK_FILE)).unwrap(), b"recovered-disk");
     }
 }

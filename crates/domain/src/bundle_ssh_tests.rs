@@ -42,3 +42,64 @@ fn an_imported_ssh_exit_names_no_server_of_another_installation() {
     assert_eq!(ssh.server, None, "pick its server again here");
     assert_eq!(ssh.host, "box.example.net");
 }
+
+#[test]
+fn a_bundle_keeps_both_ssh_identities_together_or_neither() {
+    let identity = |host, pass: &str| {
+        SshExit::new(
+            host,
+            22,
+            "tunnel",
+            HOST_KEY,
+            ProxyNames::Proxy,
+            KEY.into(),
+            Some(pass.to_owned()),
+        )
+        .unwrap()
+    };
+    let mut target = identity("private.example", "target-pass");
+    target.jump = Some(Box::new(
+        crate::SshJumpHost::new(
+            "bastion.example",
+            22,
+            "bob",
+            HOST_KEY,
+            KEY.into(),
+            Some("jump-pass".into()),
+        )
+        .unwrap(),
+    ));
+    let original = Exit::Ssh(Box::new(target));
+    let (public, secrets) = original.split();
+    let portable = PortableProfile::from_profile(&sample_profile(), public.clone(), true, false);
+    let all = ProfileSecrets {
+        exit: secrets,
+        ..ProfileSecrets::default()
+    };
+    let wire = serde_json::to_string(&(portable, all)).unwrap();
+    let (portable, all): (PortableProfile, ProfileSecrets) = serde_json::from_str(&wire).unwrap();
+    let (restored, kept) = portable
+        .into_profile(
+            Some(all),
+            ProfileId::try_from("jump-in").unwrap(),
+            "In".into(),
+            None,
+            sample_limits(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(restored.exit.join(kept.exit).unwrap(), original);
+    let portable = PortableProfile::from_profile(&sample_profile(), public, false, false);
+    let (redacted, kept) = portable
+        .into_profile(
+            None,
+            ProfileId::try_from("no-jump").unwrap(),
+            "Out".into(),
+            None,
+            sample_limits(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(redacted.exit, PublicExit::None);
+    assert!(kept.exit.is_empty());
+}

@@ -39,8 +39,8 @@ pub use plan::{
 pub use progress::{InstallProgress, InstallStep, PROGRESS_EVERY, content_length, progress_due};
 pub use sign_in::{SignIn, SignInFolder};
 pub use update::{
-    DIRECT_HARNESS_DIR, HARNESS_ROOT, UpdateCheck, due_updates, harness_of_program, in_use_script,
-    parse_in_use, version_order,
+    DIRECT_HARNESS_DIR, HARNESS_ROOT, LEGACY_DIRECT_HARNESS_DIR, UpdateCheck, due_updates,
+    harness_of_program, in_use_script, parse_in_use, version_order,
 };
 
 use crate::endpoint::{Endpoint, claude_code_launch};

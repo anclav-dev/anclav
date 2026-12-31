@@ -5,6 +5,7 @@
 //! checked here, so none of it can read as an option.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::num::NonZeroU16;
 
 use rand::Rng;
@@ -124,16 +125,59 @@ checked_string!(
     }
 );
 
-checked_string!(
-    /// A host name, an IPv4 address or an IPv6 address (without brackets).
-    ServerHost,
-    |s| {
+/// A host name, an IPv4 address or an IPv6 address (without brackets).
+/// IP literals are canonicalized on construction (RFC 5952 for IPv6;
+/// IPv4-mapped IPv6 `::ffff:a.b.c.d` collapses to canonical IPv4).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ServerHost(String);
+
+impl ServerHost {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for ServerHost {
+    type Error = ServerError;
+    fn try_from(s: String) -> Result<Self, ServerError> {
         let ok = (1..=HOST_MAX).contains(&s.len())
             && !s.starts_with(['.', '-'])
-            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'));
-        if ok { Ok(()) } else { Err(ServerError::Host) }
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'));
+        if !ok {
+            return Err(ServerError::Host);
+        }
+        let canonical = match s.parse::<IpAddr>() {
+            Ok(IpAddr::V6(v6)) => v6
+                .to_ipv4_mapped()
+                .map_or(IpAddr::V6(v6), IpAddr::V4)
+                .to_string(),
+            Ok(IpAddr::V4(v4)) => v4.to_string(),
+            Err(_) => s,
+        };
+        Ok(Self(canonical))
     }
-);
+}
+
+impl TryFrom<&str> for ServerHost {
+    type Error = ServerError;
+    fn try_from(s: &str) -> Result<Self, ServerError> {
+        Self::try_from(s.to_owned())
+    }
+}
+
+impl From<ServerHost> for String {
+    fn from(v: ServerHost) -> Self {
+        v.0
+    }
+}
+
+impl fmt::Display for ServerHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 checked_string!(
     /// The server's user the app logs in as.

@@ -323,16 +323,16 @@ export const ruOverview: Record<string, string> = {
   "What's new in {version}": 'Что нового в {version}',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'Все профили и настройки сохранены. Главное в этом обновлении:',
-  '1-click local VPN & proxy detection': 'Поиск локального VPN и прокси в 1 клик',
-  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
-    'Находите запущенные локальные SOCKS5- и HTTP-мосты VPN прямо в сетевых настройках профиля и в Настройках.',
-  'Control SSH auto-start': 'Контроль автозапуска VM по SSH',
-  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
-    'Редакторы больше не будят выключенные локальные VM при переподключении, а журнал точно показывает источник запуска.',
-  'Faster, safer project sync': 'Быстрая и безопасная синхронизация проектов',
-  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
-    'Сканирует только изменённые папки и защищает локальные файлы от удаления при ошибках чтения или конфликтах имён.',
-  'Linux AppImage & 3-OS polish': 'Автономный Linux AppImage и улучшения 3 ОС',
-  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
-    'Самодостаточный офлайн Linux AppImage, удобная пагинация прокси и серверов, а также синхронный SSH-конфиг в Windows WSL2.',
+  'Stronger profile isolation (v14 image)': 'Усиленная изоляция профилей (образ v14)',
+  'Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.':
+    'Отдельные приватные подсети для каждого профиля, несвязываемые серийники дисков, скрытый /proc, усиленный SSH и нейтральные идентификаторы железа.',
+  'SSH Jump Host exits': 'SSH-выходы через Jump Host',
+  'Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.':
+    'Маршрутизируйте SSH-прокси через закреплённый бастион с раздельной проверкой ключей хостов и хранением учётных данных в хранилище.',
+  'Cross-OS & 256 GiB profile bundles': 'Кросс-ОС бандлы и диски до 256 ГиБ',
+  'Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.':
+    'Переносите данные пользователя между macOS, Linux и Windows или экспортируйте разрежённые диски до 256 ГиБ с безопасным восстановлением снапшотов.',
+  'Faster sync & safer recovery': 'Ускоренная синхронизация и защита файлов',
+  'Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.':
+    'Быстрее сканирование файлов, защита локальных проектов после отката снапшота и чистое окружение на Direct VPS.',
 }

@@ -1,4 +1,4 @@
-/* A browser for render tests (carried over from veil): happy-dom's window,
+/* A browser for render tests: happy-dom's window,
    document and friends as globals of this test process. Import it before
    anything that touches the DOM (`test/render.ts` does). `node --test` runs
    each test file in its own process, so the globals do not leak into other

@@ -93,7 +93,7 @@ fn unencrypted_create_list_restore_permissions_and_delete() {
 
     // Overwrite live disk again, then restore s1 and verify exact bytes and snapshot retention.
     fs::write(&live_disk, b"broken-disk-state").unwrap();
-    snapshots.restore(&id, &s1, false).unwrap();
+    snapshots.restore(&id, &s1, false, None).unwrap();
     assert_eq!(fs::read(&live_disk).unwrap(), v1);
     assert_eq!(
         fs::symlink_metadata(&live_disk).unwrap().permissions().mode() & 0o777,
@@ -134,6 +134,7 @@ fn encrypted_sparsebundle_create_restore_and_permissions() {
     let s1 = snap_id("s-5000-cafebabe");
     let meta = snapshots.create(&id, &s1, "Encrypted base", 5_000, true).unwrap();
     assert!(meta.encrypted);
+    assert_eq!(meta.logical_bytes, None);
     assert!(meta.size_bytes > 0);
 
     let snap_bundle = layout.snapshots(&id).join(s1.as_str()).join(VAULT_BUNDLE);
@@ -154,7 +155,7 @@ fn encrypted_sparsebundle_create_restore_and_permissions() {
     fs::write(bundle.join("bands/0"), b"corrupted-band").unwrap();
     fs::write(bundle.join("bands/1"), b"extra-band").unwrap();
 
-    snapshots.restore(&id, &s1, true).unwrap();
+    snapshots.restore(&id, &s1, true, None).unwrap();
     assert_eq!(fs::read(bundle.join("bands/0")).unwrap(), b"encrypted-band-v1");
     assert!(!bundle.join("bands/1").exists());
 }
@@ -391,3 +392,6 @@ fn a_start_after_a_restore_cut_short_boots_the_old_disk_not_a_fresh_one() {
     let kept = fs::read(&disk).unwrap();
     assert!(kept.starts_with(b"the person's disk"), "a fresh disk was made");
 }
+
+#[path = "snapshots_size_tests.rs"]
+mod size;

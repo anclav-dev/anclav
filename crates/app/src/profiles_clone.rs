@@ -292,6 +292,7 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             if let (Some(src_key), Some(dst_key)) = (src_disk_key.as_ref(), clone_disk_key.as_ref()) {
                 self.clone_encrypted_disk(&src, &clone, src_key, dst_key, disks, crypt, &mut state)?;
             } else {
+                // Copies `disk.raw` and any unapplied `pending-data.tar.gz` (`0o600`).
                 disks.clone_disk(&src.id, &clone.id).step("clone disk")?;
             }
 

@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::Child;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -21,6 +22,14 @@ const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
 /// How often a running `ssh` is looked at.
 const WATCH: Duration = Duration::from_millis(200);
+
+/// Process-wide count of supervised SSH tunnel reconnects so `Stack`/`Network`
+/// can detect a reconnect and re-verify an active exit pin fail-closed.
+static GLOBAL_RECONNECTS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn global_reconnects() -> u64 {
+    GLOBAL_RECONNECTS.load(Ordering::Acquire)
+}
 
 /// Everything one start of `ssh` needs.
 pub(super) struct Launcher {
@@ -47,7 +56,18 @@ impl Launcher {
             self.cfg.passphrase.as_ref().map(|p| p.as_str()),
             &|pid| self.note(&[pid]),
         )?;
+        let jump = self
+            .cfg
+            .jump
+            .as_deref()
+            .map(|jump| {
+                super::jump::Jump::start(&self.work_dir, jump, &self.cfg.host, self.cfg.port, &|pid| {
+                    self.note(&[agent.pid(), pid])
+                })
+            })
+            .transpose()?;
         let files = Files {
+            jump: jump.as_ref().map(|j| j.command.clone()),
             socket: &self.socket,
             public_key: &public_key,
             agent: agent.socket(),
@@ -55,8 +75,13 @@ impl Launcher {
         };
         let stderr = self.work_dir.join("ssh.err");
         let mut ssh = spawn_ssh(&self.ssh_bin, &self.cfg, &files, &stderr)?;
-        let watched = Watchdog::start(ssh.id(), &format!("-D {}", self.socket.display()))
-            .and_then(|w| self.note(&[ssh.id(), agent.pid()]).map(|()| w));
+        let watched = Watchdog::start(ssh.id(), &format!("-D {}", self.socket.display())).and_then(|w| {
+            let mut pids = vec![ssh.id(), agent.pid()];
+            if let Some(j) = &jump {
+                pids.push(j.agent.pid());
+            }
+            self.note(&pids).map(|()| w)
+        });
         let watchdog = match watched {
             Ok(w) => w,
             Err(e) => {
@@ -65,6 +90,7 @@ impl Launcher {
             }
         };
         let ready = wait_for_ready(&mut ssh, &self.socket, &stderr, self.timeout, cancelled);
+        drop(jump);
         drop(agent);
         let _ = fs::remove_file(&public_key);
         let failed = match ready {
@@ -110,6 +136,7 @@ pub(super) struct Running {
     child: Mutex<Option<Live>>,
     stopped: Mutex<bool>,
     wake: Condvar,
+    reconnects: Arc<AtomicU64>,
 }
 
 impl Running {
@@ -134,6 +161,10 @@ impl Running {
     pub(super) fn stop(&self) {
         *self.stopped.lock().unwrap_or_else(PoisonError::into_inner) = true;
         self.wake.notify_all();
+    }
+
+    pub(super) fn reconnects(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.reconnects)
     }
 
     pub(super) fn pid(&self) -> Option<u32> {
@@ -197,6 +228,8 @@ fn supervise(launcher: &Launcher, run: &Running) {
         match launcher.launch(&|| run.stopped()) {
             Ok(live) => {
                 *run.child() = Some(live);
+                run.reconnects.fetch_add(1, Ordering::Release);
+                GLOBAL_RECONNECTS.fetch_add(1, Ordering::Release);
                 backoff = BACKOFF_MIN;
             }
             Err(_) => backoff = (backoff * 2).min(BACKOFF_MAX),

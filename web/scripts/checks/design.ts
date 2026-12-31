@@ -1,5 +1,5 @@
 /* The app's design rules (docs/DESIGN.md) that a machine can count, as a
-   ratchet (carried over from veil). Source: src/, every string a class list
+   ratchet. Source: src/, every string a class list
    can live in.
 
    - `raw control`: a `<button>`, `<input>` (not `type="file"`/`"hidden"`),

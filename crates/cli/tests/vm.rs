@@ -148,12 +148,13 @@ impl Drop for Anclav {
 /// A refusal is a reset within a second, before the guest would send its SYN again.
 const REFUSALS: &str = r#"
 t() { curl -sS -m 1 -o /dev/null "$2" 2>/dev/null; echo "$1=$?"; }
+gw=$(ip -4 route show default | awk '{print $3; exit}')
 t lan http://192.168.1.1/
-t gateway http://10.0.2.2:{port}/
+t gateway "http://${gw}:{port}/"
 t metadata http://169.254.169.254/latest/meta-data/
 curl -6 -sS -m 5 -o /dev/null https://example.com 2>/dev/null; echo "ipv6=$?"
 echo "ipv6_addrs=$(ip -6 -o addr | wc -l)"
-ping -c1 -W2 10.0.2.2 >/dev/null 2>&1; echo "ping_gateway=$?"
+ping -c1 -W2 "$gw" >/dev/null 2>&1; echo "ping_gateway=$?"
 ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; echo "ping_out=$?"
 python3 - <<'PY'
 import socket
@@ -292,7 +293,8 @@ fn a_machine_reaches_the_internet_only_through_its_exit() {
     );
     let probe = e.ok(&["probe", "net-test"]);
     assert!(probe.contains("No host value found"), "{probe}");
-    assert!(probe.contains("default via 10.0.2.2"), "{probe}");
+    assert!(probe.contains("default via "), "{probe}");
+    assert!(!probe.contains("default via 10.0.2.2"), "{probe}");
 
     // An exit changed while the machine runs: the old one stays until a restart,
     // and both start and list say so.

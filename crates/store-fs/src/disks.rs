@@ -18,6 +18,8 @@ type Result<T> = std::result::Result<T, anclav_app::AdapterError>;
 pub(crate) const DISK_FILE: &str = "disk.raw";
 pub(crate) const ENCRYPTED_DISK_FILE: &str = "data.img";
 pub(crate) const MIB: u64 = 1 << 20;
+/// Leave room for other host writes during disk migration and bundle import.
+pub(crate) const FREE_SPACE_HEADROOM_BYTES: u64 = 512 * MIB;
 pub(crate) const PRIVATE_FILE: u32 = 0o600;
 /// `st_blocks` counts in these.
 const BLOCK: u64 = 512;

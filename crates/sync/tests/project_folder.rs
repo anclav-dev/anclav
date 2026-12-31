@@ -10,7 +10,7 @@ use std::path::Path;
 use anclav_sync::{Changes, Engine, Stop};
 
 mod common;
-use common::{Pair, read, write};
+use common::{Pair, read, touch, write};
 
 fn cycles(engine: &mut Engine, conn: &mut anclav_sync::client::Conn, n: usize) {
     for _ in 0..n {
@@ -213,4 +213,180 @@ fn a_project_folder_made_anew_in_the_machine_keeps_syncing() {
         .cycle(&mut conn, 0, Changes::Nothing, Changes::Paths(only))
         .unwrap();
     assert_eq!(read(&p.host.join("later.txt")), "later");
+}
+
+#[test]
+fn restoring_the_guest_still_checks_the_host_folder_before_syncing() {
+    let (mut p, mut engine, conn) = synced(&[("original", "keep")]);
+    engine.finished(true);
+    drop((engine, conn));
+    let real = p.host.with_file_name("original-folder");
+    fs::rename(&p.host, &real).unwrap();
+    write(&p.host.join("unrelated"), "other project");
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    cycles(&mut engine, &mut conn, 2);
+    assert_eq!(engine.status().error, Some(Stop::FolderReplaced));
+    assert!(!p.guest().join("unrelated").exists());
+    assert!(!p.host.join("original").exists());
+}
+
+#[test]
+fn restoring_an_older_guest_disk_does_not_roll_back_the_host() {
+    let p = Pair::new();
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    write(&p.host.join("notes.txt"), "snapshot");
+    touch(&p.host.join("notes.txt"), 1_600_000_000);
+    Pair::settle(&mut engine, &mut conn);
+    let old = read(&p.guest().join("notes.txt"));
+
+    write(&p.host.join("notes.txt"), "current");
+    touch(&p.host.join("notes.txt"), 1_700_000_000);
+    write(&p.host.join("new.txt"), "after snapshot");
+    Pair::settle(&mut engine, &mut conn);
+    assert_eq!(read(&p.guest().join("new.txt")), "after snapshot");
+    assert_eq!(read(&p.guest().join("notes.txt")), "current");
+    engine.save();
+    drop(conn);
+    drop(engine);
+
+    // Restore only the guest disk, then start a new sync session.
+    write(&p.guest().join("notes.txt"), &old);
+    touch(&p.guest().join("notes.txt"), 1_600_000_000);
+    fs::remove_file(p.guest().join("new.txt")).unwrap();
+    let mut project = p.project.clone();
+    project.binding = anclav_domain::Project::binding_after_restore(&project.binding, 1);
+    let mut restarted = Engine::new(project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut restarted, &mut conn);
+    assert_eq!(read(&p.guest().join("new.txt")), "after snapshot");
+    let copy = "notes.txt.conflict-guest-20261208-153012";
+    assert_eq!(read(&p.host.join(copy)), "snapshot");
+    assert_eq!(read(&p.host.join("notes.txt")), "current");
+    assert_eq!(read(&p.host.join("new.txt")), "after snapshot");
+
+    // A normal restart must use the new base. A real guest deletion now propagates.
+    restarted.finished(true);
+    drop((restarted, conn));
+    fs::remove_file(p.guest().join("new.txt")).unwrap();
+    let mut next = Engine::new(project);
+    Pair::settle(&mut next, &mut p.conn());
+    assert!(!p.host.join("new.txt").exists());
+}
+
+#[test]
+fn a_restored_file_with_a_future_timestamp_does_not_replace_the_host_version() {
+    let (mut p, mut engine, conn) = synced(&[("notes", "current")]);
+    engine.finished(true);
+    drop((engine, conn));
+    write(&p.guest().join("notes"), "snapshot");
+    touch(&p.guest().join("notes"), 2_100_000_000);
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut restarted = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut restarted, &mut conn);
+    assert_eq!(read(&p.host.join("notes")), "current");
+    assert_eq!(
+        read(&p.host.join("notes.conflict-guest-20261208-153012")),
+        "snapshot"
+    );
+
+    // Subsequent conflicts use the usual timestamp rule.
+    write(&p.host.join("notes"), "host edit");
+    touch(&p.host.join("notes"), 1_700_000_000);
+    write(&p.guest().join("notes"), "guest edit");
+    touch(&p.guest().join("notes"), 1_800_000_000);
+    Pair::settle(&mut restarted, &mut conn);
+    assert_eq!(read(&p.host.join("notes")), "guest edit");
+    assert_eq!(
+        read(&p.host.join("notes.conflict-host-20261208-153012")),
+        "host edit"
+    );
+}
+
+#[test]
+fn restore_survives_missing_or_corrupt_state_and_blocked_restarts() {
+    for corrupt in [true, false] {
+        let (mut p, mut engine, conn) = synced(&[("notes", "current")]);
+        engine.finished(true);
+        drop((engine, conn));
+        if corrupt {
+            fs::write(&p.project.state_file, "{").unwrap();
+        } else {
+            fs::remove_file(&p.project.state_file).unwrap();
+        }
+        write(&p.guest().join("notes"), "snapshot");
+        write(&p.guest().join("guest-only"), "keep");
+        touch(&p.guest().join("notes"), 2_100_000_000);
+        p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+        for space in [false, true] {
+            let mut blocked = p.project.clone();
+            if space {
+                blocked.limits.min_free = u64::MAX;
+            } else {
+                blocked.limits.max_total = 1;
+            }
+            let mut engine = Engine::new(blocked);
+            let mut conn = p.conn();
+            cycles(&mut engine, &mut conn, 2);
+            engine.reconnected();
+            cycles(&mut engine, &mut conn, 1);
+            engine.finished(false);
+            assert_eq!(read(&p.host.join("notes")), "current");
+        }
+        Pair::settle(&mut Engine::new(p.project.clone()), &mut p.conn());
+        assert_eq!(read(&p.host.join("notes")), "current");
+        assert_eq!(read(&p.host.join("guest-only")), "keep");
+    }
+}
+
+#[test]
+fn restored_directory_cannot_displace_a_host_file() {
+    let (mut p, mut engine, conn) = synced(&[("notes", "current")]);
+    engine.finished(true);
+    drop((engine, conn));
+    fs::remove_file(p.guest().join("notes")).unwrap();
+    write(&p.guest().join("notes/child"), "snapshot");
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut engine = Engine::new(p.project.clone());
+    cycles(&mut engine, &mut p.conn(), 2);
+    assert!(matches!(engine.status().error, Some(Stop::BothChanged { .. })));
+    assert_eq!(read(&p.host.join("notes")), "current");
+    assert_eq!(read(&p.guest().join("notes/child")), "snapshot");
+}
+
+#[test]
+fn interrupted_restore_retries_unreadable_files_after_the_folder_returns() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut p, mut engine, conn) = synced(&[("a", "old"), ("b", "old")]);
+    engine.finished(true);
+    drop((engine, conn));
+    for name in ["a", "b"] {
+        write(&p.host.join(name), "current");
+        touch(&p.guest().join(name), 2_100_000_000);
+    }
+    let blocked = p.host.join("b");
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o0)).unwrap();
+    if fs::File::open(&blocked).is_ok() {
+        return;
+    }
+    p.project.binding = anclav_domain::Project::binding_after_restore(&p.project.binding, 1);
+    let mut engine = Engine::new(p.project.clone());
+    Pair::settle(&mut engine, &mut p.conn());
+    assert_eq!(read(&p.guest().join("a")), "current");
+    assert_eq!(read(&p.guest().join("b")), "old");
+    engine.finished(false);
+    drop(engine);
+    let away = p.host.with_file_name("away");
+    fs::rename(&p.host, &away).unwrap();
+    let mut engine = Engine::new(p.project.clone());
+    cycles(&mut engine, &mut p.conn(), 1);
+    assert_eq!(engine.status().error, Some(Stop::FolderGone));
+    fs::rename(away, &p.host).unwrap();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o600)).unwrap();
+    Pair::settle(&mut engine, &mut p.conn());
+    assert_eq!(read(&blocked), "current");
+    assert_eq!(read(&p.guest().join("b")), "current");
 }

@@ -29,7 +29,7 @@ pub(crate) fn failed_check(why: &str) -> ProxyCheck {
     }
 }
 
-pub(crate) fn clean_opt(v: Option<String>) -> Option<String> {
+fn clean_opt(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
@@ -43,14 +43,14 @@ pub(crate) fn clean_name(v: Option<String>) -> Result<Option<String>, AppError> 
 pub(crate) fn resolve_password(
     id: &ProxyId,
     new_user: Option<&str>,
-    old_user: Option<&str>,
+    same_key: bool,
     given: Option<String>,
     vault: &impl ProxyVault,
 ) -> Result<Option<String>, AppError> {
     match (new_user, given) {
         (None, _) => Ok(None),
         (Some(_), Some(pw)) => Ok(Some(pw)),
-        (Some(u), None) if old_user == Some(u) => ProxyVault::get(vault, id)
+        (Some(_), None) if same_key => ProxyVault::get(vault, id)
             .step("read the proxy's password")?
             .password
             .ok_or_else(|| AppError::ProxyExit {
@@ -101,4 +101,35 @@ pub(crate) fn fresh_id(taken: &HashSet<ProxyId>, rng: &mut impl Rng) -> ProxyId 
             return id;
         }
     }
+}
+
+/// Apply validated changes under the library lock. Restore prior secrets if a
+/// later vault write or the metadata save fails. An endpoint change requires
+/// a different order because its old password must never follow the address.
+pub(crate) fn save_with_passwords(
+    vault: &impl ProxyVault,
+    changes: impl IntoIterator<Item = (ProxyId, String)>,
+    save: impl FnOnce() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let mut undo = Vec::new();
+    let result = (|| {
+        for (id, password) in changes {
+            let previous = ProxyVault::get(vault, &id).step("read the proxy's password")?;
+            if previous.password.as_ref() != Some(&password) {
+                write_secret(vault, &id, Some(password))?;
+                undo.push((id, previous));
+            }
+        }
+        save()
+    })();
+    if result.is_err() {
+        let mut rollback = Ok(());
+        for (id, previous) in undo.into_iter().rev() {
+            if let Err(error) = ProxyVault::set(vault, &id, &previous).step("restore the proxy's password") {
+                rollback = Err(error);
+            }
+        }
+        rollback?;
+    }
+    result
 }

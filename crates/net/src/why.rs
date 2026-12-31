@@ -48,6 +48,7 @@ pub enum Why {
     ProxyUnreachable,
     ProxyTimedOut,
     ProxyLoginRefused,
+    ProxyAuthUnsupported,
     ProxyWantsLogin,
     /// The proxy refused the destination, or is not a proxy of its kind.
     ProxyFailed,
@@ -106,6 +107,7 @@ impl Why {
             Self::ProxyUnreachable => "proxyUnreachable",
             Self::ProxyTimedOut => "proxyTimedOut",
             Self::ProxyLoginRefused => "proxyLoginRefused",
+            Self::ProxyAuthUnsupported => "proxyAuthUnsupported",
             Self::ProxyWantsLogin => "proxyWantsLogin",
             Self::ProxyFailed => "proxyFailed",
             Self::EntryUnreachable => "entryUnreachable",
@@ -148,6 +150,7 @@ impl Why {
             Self::ProxyUnreachable
             | Self::ProxyTimedOut
             | Self::ProxyLoginRefused
+            | Self::ProxyAuthUnsupported
             | Self::ProxyWantsLogin
             | Self::ProxyFailed
             | Self::TunnelSocket
@@ -183,6 +186,7 @@ impl fmt::Display for Why {
             Self::ProxyUnreachable => "cannot reach the proxy",
             Self::ProxyTimedOut => "cannot reach the proxy: timed out",
             Self::ProxyLoginRefused => "the proxy refused the user name or password",
+            Self::ProxyAuthUnsupported => "the proxy did not accept password authentication",
             Self::ProxyWantsLogin => "the proxy wants a user name and password",
             Self::ProxyFailed => "the proxy failed",
             Self::EntryUnreachable => "cannot reach the entry hop",

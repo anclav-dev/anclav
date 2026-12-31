@@ -1,4 +1,4 @@
-/* Wave 3A UI polish tests: unified macOS titlebar (no separate 28 px dragbar,
+/* Titlebar & primitives UI tests: unified macOS titlebar (no separate 28 px dragbar,
    no empty WorkspaceTopBar on Settings or covering WorkArea, flush Settings
    sidebar nav, WorkArea tab bar ports + tools panel controls) and upgraded
    base primitives (native pill Switch, recessed ToggleGroup, translucent
@@ -39,7 +39,7 @@ const savedApi = {
 
 afterEach(() => {
   Object.assign(api, savedApi)
-  dropProfile('wave3a-vm')
+  dropProfile('titlebar-vm')
   window.location.hash = ''
 })
 
@@ -59,7 +59,7 @@ function stubSettings(): AppSettings {
   }
 }
 
-describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
+describe('Unified native macOS titlebar & chrome elimination', () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
   it('removes desktop dragbar strip and window-focus-wake animation completely', () => {
@@ -212,7 +212,7 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
     quietToggle.unmount()
 
     api.getProfile = async () => ({
-      id: 'wave3a-vm',
+      id: 'titlebar-vm',
       ports: [{ guestPort: 5173, process: 'vite', hostPort: 5173, pinned: false, listening: true }],
     } as unknown as ProfileDetail)
     api.onPorts = () => () => {}
@@ -220,9 +220,9 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
     let toggled = 0
     let configured = 0
     const { container } = renderUi(h(ProfileTopBar, {
-      profileId: 'wave3a-vm',
+      profileId: 'titlebar-vm',
       profile: {
-        id: 'wave3a-vm', name: 'Wave 3A', state: 'running', exit: 'system',
+        id: 'titlebar-vm', name: 'Titlebar VM', state: 'running', exit: 'system',
         hardware: { cpu: 'Neoverse-N1', cores: 2, memoryMib: 2048 }, projects: 0,
       },
       rescue: true,
@@ -302,19 +302,19 @@ describe('Wave 3A: Unified native macOS titlebar & chrome elimination', () => {
   })
 })
 
-describe('Wave 3A: Core primitives & WCAG AA brand contrast', () => {
+describe('Core primitives & WCAG AA brand contrast', () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
-  it('uses distinct sidebar contrast tokens and WCAG AA deep orange primary CTA in t3.css', () => {
-    const t3 = read('../src/styles/t3.css')
-    assert.match(t3, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
-    assert.match(t3, /--brand-accent-foreground:\s*#ffffff;/)
-    assert.match(t3, /--sidebar:\s*#080808;/)
-    assert.match(t3, /--sidebar-row-hover:\s*rgb\(255 255 255 \/ 5%\);/)
-    assert.match(t3, /--sidebar-row-selected:\s*rgb\(255 255 255 \/ 9%\);/)
-    assert.match(t3, /--app-sidebar-width:\s*236px;/)
-    assert.match(t3, /--workspace-topbar-height:\s*44px;/)
-    assert.match(t3, /--text-wordmark:\s*16px;/)
+  it('uses distinct sidebar contrast tokens and WCAG AA deep orange primary CTA in theme.css', () => {
+    const theme = read('../src/styles/theme.css')
+    assert.match(theme, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
+    assert.match(theme, /--brand-accent-foreground:\s*#ffffff;/)
+    assert.match(theme, /--sidebar:\s*#080808;/)
+    assert.match(theme, /--sidebar-row-hover:\s*rgb\(255 255 255 \/ 5%\);/)
+    assert.match(theme, /--sidebar-row-selected:\s*rgb\(255 255 255 \/ 9%\);/)
+    assert.match(theme, /--app-sidebar-width:\s*236px;/)
+    assert.match(theme, /--workspace-topbar-height:\s*44px;/)
+    assert.match(theme, /--text-wordmark:\s*16px;/)
     assert.ok(contrastRatio(DEFAULT_ACCENT, '#ffffff') >= 4.5)
   })
 

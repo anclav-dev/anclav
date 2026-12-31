@@ -1,7 +1,5 @@
 //! Portable encrypted profile bundle (`.anclav`) domain types and validation.
-//!
-//! Pure types only: no I/O, no clocks, no global randomness. Encryption and
-//! streaming container framing live in `anclav-store-fs`.
+//! Encryption and streaming container framing live in `anclav-store-fs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::browser::BrowserPersona;
-use crate::component::{Component, Components};
+use crate::component::Components;
 use crate::device::Device;
 use crate::endpoint::{Endpoint, EndpointName};
 use crate::entry::EntryOverride;
@@ -22,20 +20,35 @@ use crate::privacy::Presets;
 use crate::profile::{Profile, ProfileId};
 use crate::provider::Provider;
 use crate::resources::{ResourceLimits, Resources};
-use crate::secrets::{ProfileSecrets, PublicExit, PublicProxy};
+use crate::secrets::{ProfileSecrets, PublicExit};
 use crate::variables::SecretName;
 
 #[path = "bundle_import.rs"]
 mod import;
+#[path = "bundle_manifest.rs"]
+mod manifest;
 
-/// Current `.anclav` bundle manifest format version.
+pub use import::BundleImportOptions;
+pub use manifest::{
+    BundleDiskMode, BundleExportInfo, BundleExportOptions, BundleExportReport, BundleManifest,
+    count_portable_secrets, exit_preview, module_labels,
+};
+
+/// Original bundle format with a contiguous disk stream.
 pub const BUNDLE_FORMAT_VERSION: u16 = 1;
+pub const BUNDLE_SPARSE_VERSION: u16 = 2;
+/// Portable cross-OS user data bundle (`$HOME` archive without OS rootfs).
+pub const BUNDLE_USER_DATA_VERSION: u16 = 3;
 /// Minimum user passphrase length in Unicode scalar values.
 pub const BUNDLE_MIN_PASSPHRASE_LEN: usize = 8;
 /// Maximum user passphrase length in bytes to bound KDF input work.
 pub const BUNDLE_MAX_PASSPHRASE_BYTES: usize = 1024;
-/// Maximum uncompressed logical disk size accepted in a `.anclav` bundle (64 GiB).
-pub const BUNDLE_MAX_DISK_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+/// Bound decompression while allowing the largest recommended machine disk (256 GiB).
+pub const BUNDLE_MAX_DISK_BYTES: u64 = 256 * 1024 * 1024 * 1024;
+/// Maximum uncompressed size of a portable cross-OS user data archive (4 GiB).
+pub const BUNDLE_MAX_USER_DATA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Maximum number of tar entries allowed in a portable user data archive.
+pub const BUNDLE_MAX_USER_DATA_ENTRIES: usize = 100_000;
 
 /// Typed failures when exporting, inspecting, or importing a `.anclav` bundle.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -52,12 +65,30 @@ pub enum BundleError {
     InvalidPassphraseOrCorrupt,
     #[error("profile bundle entry exceeds the allowed size limit")]
     TooLarge,
+    #[error("not enough free space to import the machine disk")]
+    InsufficientDiskSpace,
+    #[error(
+        "disk exceeds 64 GiB; inspect the bundle and use --allow-large-disk only if you trust its source"
+    )]
+    LargeDiskConfirmationRequired,
     #[error("symbolic links are not allowed for profile bundles")]
     SymlinkRefused,
     #[error("machine disk export is only available for local profiles")]
     ServerDiskUnsupported,
     #[error("machine disk export is not supported for encrypted profiles")]
     EncryptedDiskUnsupported,
+    #[error(
+        "this full disk was exported on {source_arch}, which cannot boot on {target_arch}; export in User Data mode for cross-OS transfer"
+    )]
+    DiskArchMismatch { source_arch: String, target_arch: String },
+    #[error("close the browser in this profile before exporting user data")]
+    BrowserRunning,
+    #[error("the machine disk needs recovery after an unclean stop; start the machine to export user data")]
+    DiskNeedsRecovery,
+    #[error("start the machine first to export its user data")]
+    StartMachineForUserData,
+    #[error("this profile has no user data to export yet")]
+    NoUserData,
 }
 
 /// Validates a new passphrase chosen when exporting a bundle.
@@ -86,76 +117,6 @@ pub fn validate_unlock_passphrase(passphrase: &str) -> Result<(), BundleError> {
         });
     }
     Ok(())
-}
-
-/// Options controlling what is packed into a `.anclav` bundle on export.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BundleExportOptions {
-    /// Include saved credentials (exit/entry auth, API keys, secret variables, Profile Vault logins & 2FA codes).
-    pub include_secrets: bool,
-    /// Include the profile's local persistent disk image (`disk.raw`).
-    pub include_disk: bool,
-}
-
-impl Default for BundleExportOptions {
-    fn default() -> Self {
-        Self {
-            include_secrets: true,
-            include_disk: false,
-        }
-    }
-}
-
-/// Options controlling how a `.anclav` bundle is imported.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BundleImportOptions {
-    /// Optional explicit display name; if `None`, picks a non-colliding name from the bundle.
-    pub name_override: Option<String>,
-}
-
-/// Pre-export summary for a profile shown in the export dialog.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "pre-export profile capability flags"
-)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BundleExportInfo {
-    pub is_local: bool,
-    pub encrypted: bool,
-    pub disk_exists: bool,
-    pub disk_allocated_bytes: u64,
-    pub disk_logical_bytes: u64,
-    pub has_secrets: bool,
-}
-
-/// Summary returned after writing a `.anclav` bundle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BundleExportReport {
-    pub manifest: BundleManifest,
-    pub output_bytes: u64,
-}
-
-/// Self-describing encrypted metadata stored as Entry 0 (`manifest.json`) for fast preview.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BundleManifest {
-    pub format_version: u16,
-    pub exported_at_unix: u64,
-    pub app_version: String,
-    pub profile_name: String,
-    pub resources: Resources,
-    pub exit_kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_endpoint: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub modules: Vec<String>,
-    pub includes_secrets: bool,
-    #[serde(default)]
-    pub secret_count: usize,
-    pub includes_disk: bool,
-    #[serde(default)]
-    pub disk_logical_bytes: u64,
-    #[serde(default)]
-    pub disk_allocated_bytes: u64,
 }
 
 /// A bundle's `profile.json`, without host-specific state: `ProfileId`, `VaultId`, host `projects`,
@@ -258,12 +219,15 @@ impl PortableProfile {
 
     /// Builds a portable snapshot from `profile` and its already-resolved `exit`: machine-local
     /// bindings (projects, folders, server, SSH entry) stripped, secrets metadata too unless kept.
-    pub fn from_profile(
+    /// `carries_home` is true for both full-disk and cross-OS user-data bundles.
+    pub fn from_profile_with_mode(
         profile: &Profile,
         resolved_exit: PublicExit,
         include_secrets: bool,
-        include_disk: bool,
+        disk_mode: BundleDiskMode,
     ) -> Self {
+        let include_disk = disk_mode == BundleDiskMode::FullDisk;
+        let carries_home = disk_mode != BundleDiskMode::None;
         let exit = import::sanitize_exit(resolved_exit, include_secrets);
         let entry = import::sanitize_entry(&profile.entry, include_secrets);
         let exit_pin = if matches!(exit, PublicExit::None) {
@@ -295,7 +259,7 @@ impl PortableProfile {
             },
             signs_in: profile.signs_in.clone(),
             accounts: BTreeMap::new(),
-            forget_other_accounts: include_disk && profile.forget_other_accounts,
+            forget_other_accounts: carries_home && profile.forget_other_accounts,
             harness_permissions: HarnessPermissions::default(),
             providers: if include_secrets {
                 profile.providers.clone()
@@ -322,6 +286,21 @@ impl PortableProfile {
         }
     }
 
+    /// Backwards-compatible constructor for settings-only or full-disk exports.
+    pub fn from_profile(
+        profile: &Profile,
+        resolved_exit: PublicExit,
+        include_secrets: bool,
+        include_disk: bool,
+    ) -> Self {
+        let mode = if include_disk {
+            BundleDiskMode::FullDisk
+        } else {
+            BundleDiskMode::None
+        };
+        Self::from_profile_with_mode(profile, resolved_exit, include_secrets, mode)
+    }
+
     /// Attaches per-harness permission modes stored beside `profile.json`.
     #[must_use]
     pub fn with_harness_permissions(mut self, permissions: HarnessPermissions) -> Self {
@@ -340,59 +319,32 @@ impl PortableProfile {
         limits: ResourceLimits,
         actual_disk_bytes: Option<u64>,
     ) -> Result<(Profile, ProfileSecrets), BundleError> {
-        import::materialize_profile(self, secrets, id, name, vault_id, limits, actual_disk_bytes)
+        self.into_profile_with_user_data(secrets, id, name, vault_id, limits, actual_disk_bytes, false)
     }
-}
 
-/// Counts portable credential items present in `secrets` (for manifest preview).
-pub fn count_portable_secrets(secrets: &ProfileSecrets) -> usize {
-    let mut n = 0;
-    if !secrets.exit.is_empty() {
-        n += 1;
+    /// Like [`Self::into_profile`], preserving account metadata when portable `$HOME` user data is included.
+    #[expect(clippy::too_many_arguments, reason = "profile materialization inputs")]
+    pub fn into_profile_with_user_data(
+        self,
+        secrets: Option<ProfileSecrets>,
+        id: ProfileId,
+        name: String,
+        vault_id: Option<VaultId>,
+        limits: ResourceLimits,
+        actual_disk_bytes: Option<u64>,
+        includes_user_data: bool,
+    ) -> Result<(Profile, ProfileSecrets), BundleError> {
+        import::materialize_profile(
+            self,
+            secrets,
+            id,
+            name,
+            vault_id,
+            limits,
+            actual_disk_bytes,
+            includes_user_data,
+        )
     }
-    if !secrets.entry.is_empty() {
-        n += 1;
-    }
-    n += secrets.providers.len();
-    n += secrets.endpoints.len();
-    n += secrets.variables.len();
-    n += secrets.vault.len();
-    n
-}
-
-/// Describes a resolved `PublicExit` as `(kind, optional public endpoint)` without secrets.
-pub fn exit_preview(exit: &PublicExit) -> (String, Option<String>) {
-    let proxy_addr = |p: &PublicProxy| {
-        if p.host.contains(':') {
-            format!("[{}]:{}", p.host, p.port)
-        } else {
-            format!("{}:{}", p.host, p.port)
-        }
-    };
-    match exit {
-        PublicExit::None | PublicExit::Saved { .. } => ("none".to_owned(), None),
-        PublicExit::System => ("system".to_owned(), None),
-        PublicExit::Http(p) => ("http".to_owned(), Some(proxy_addr(p))),
-        PublicExit::Socks5(p) => ("socks5".to_owned(), Some(proxy_addr(p))),
-        PublicExit::WireGuard(w) => ("wireguard".to_owned(), Some(w.endpoint.to_string())),
-        PublicExit::Tor(_) => ("tor".to_owned(), None),
-        PublicExit::Ssh(s) => ("ssh".to_owned(), Some(s.endpoint_label())),
-    }
-}
-
-/// Lists enabled optional modules for the manifest preview.
-pub fn module_labels(profile: &PortableProfile) -> Vec<String> {
-    let mut out = Vec::new();
-    if profile.components.has(Component::Browser) {
-        out.push("browser".to_owned());
-    }
-    if profile.persona_enabled {
-        out.push("persona".to_owned());
-    }
-    if profile.vault_enabled {
-        out.push("vault".to_owned());
-    }
-    out
 }
 
 #[cfg(test)]

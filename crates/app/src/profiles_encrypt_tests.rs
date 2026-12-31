@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use anclav_domain::{
-    ApiKey, DiskKey, EncryptionError, ExitSecrets, Location, ProfileId, ProfileSecrets, Provider, ServerId,
+    ApiKey, DiskKey, EncryptionError, Location, ProfileId, ProfileSecrets, Provider, ServerId,
 };
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -101,13 +101,8 @@ impl LocalCrypt for EncryptFakeCrypt {
 }
 
 fn sample_secrets() -> ProfileSecrets {
-    let mut secrets = ProfileSecrets {
-        exit: ExitSecrets {
-            proxy_password: Some("proxy-secret-pass".into()),
-            ..ExitSecrets::default()
-        },
-        ..ProfileSecrets::default()
-    };
+    let mut secrets = ProfileSecrets::default();
+    secrets.exit.proxy_password = Some("proxy-secret-pass".into());
     secrets.providers.insert(
         Provider::Anthropic,
         ApiKey::try_from("sk-ant-test-key-12345".to_owned()).unwrap(),

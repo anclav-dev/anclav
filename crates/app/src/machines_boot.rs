@@ -26,6 +26,16 @@ use super::{
 
 #[path = "machines_provision.rs"]
 mod provision;
+#[path = "machines_boot_userdata.rs"]
+mod userdata;
+
+#[cfg(test)]
+#[path = "machines_boot_tests.rs"]
+mod tests;
+
+/// Hook invoked under `machine_lock` right after the VM reaches `Ready` (SSH reachable)
+/// and strictly before `forget_browser_data`, `reconcile_on_boot`, and returning `Started`.
+pub(super) type PostSshHook<'a> = dyn Fn(&ProfileId) -> Result<(), AppError> + 'a;
 
 impl<S, I, D, K, R, V, P> MachineService<'_, S, I, D, K, R, V, P>
 where
@@ -65,6 +75,18 @@ where
         host_build: Option<&super::HostBuildPlanProvider>,
         log: super::LogPolicy,
     ) -> Result<StartOutcome, AppError> {
+        self.start_holding_machine_with(id, default_entry, tunnel, host_build, log, None)
+    }
+
+    pub(super) fn start_holding_machine_with(
+        &self,
+        id: &ProfileId,
+        default_entry: &EntryRoute,
+        tunnel: &dyn EntryTunnel,
+        host_build: Option<&super::HostBuildPlanProvider>,
+        log: super::LogPolicy,
+        after_ssh: Option<&PostSshHook<'_>>,
+    ) -> Result<StartOutcome, AppError> {
         if let Some(running) = self.up_already(id)? {
             return Ok(running);
         }
@@ -72,7 +94,7 @@ where
         let profile = locked.load()?;
         super::util::refuse_unfinished(self.store, id)?;
         if profile.is_direct_host() {
-            return self.start_direct_host(id, locked, &profile);
+            return self.start_direct_host(id, locked, &profile, after_ssh);
         }
         let image = bootable_image(self.images, self.runtime)?;
         check_entry_ready(&profile, default_entry, self.vault, self.proxies)?;
@@ -84,11 +106,7 @@ where
         let local_encrypted = profile.location.is_local() && profile.encrypted;
         let mounted_dir = self.mount_local_if_encrypted(&profile)?;
         let plain_disk = if mounted_dir.is_none() {
-            Some(
-                self.disks
-                    .ensure(id, &image, profile.resources.disk_mib)
-                    .step("prepare the disk")?,
-            )
+            Some(self.disks.ensure(id, &image, profile.resources.disk_mib).step("prepare the disk")?)
         } else {
             None
         };
@@ -97,22 +115,14 @@ where
             let disk = self.prepare_disk(&profile, &image, mounted_dir.as_deref(), plain_disk)?;
             let key = self.keys.ensure(id).step("prepare the ssh key")?;
             let root_uuid = || self.read_root_uuid(id, &image, &disk, mounted_dir.is_some());
-
             let mut provision_s = 0.0;
             let provisioned = state.applied_revision != Some(profile.device_revision);
             if provisioned {
                 let t = Instant::now();
-                // Validate exit secrets before spending time provisioning, but pass Exit::None
-                // so the offline provisioning boot never probes the exit proxy directly.
                 let _ = resolve_exit(&profile, self.vault, self.proxies)?;
                 let mut plan = BootPlan::new(
-                    BootMode::Provision,
-                    &profile,
-                    anclav_domain::Exit::None,
-                    &image,
-                    disk.clone(),
-                    key.clone(),
-                    &root_uuid()?,
+                    BootMode::Provision, &profile, anclav_domain::Exit::None,
+                    &image, disk.clone(), key.clone(), &root_uuid()?,
                 );
                 plan.records = records_in(mounted_dir.as_deref());
                 locked = match self.provision(id, locked, local_encrypted, &plan, &launched)? {
@@ -125,7 +135,6 @@ where
                 self.keys.forget_host_keys(id).step("forget the old host keys")?;
                 provision_s = t.elapsed().as_secs_f64();
             }
-
             let t = Instant::now();
             let now = Profile {
                 device: profile.device.clone(),
@@ -137,26 +146,15 @@ where
             }
             let uuid = root_uuid()?;
             let mut plan = self.build_run_plan(
-                &now,
-                &image,
-                disk,
-                key,
-                &uuid,
-                &mut state,
-                default_entry,
-                tunnel,
-                host_build,
-                log,
+                &now, &image, disk, key, &uuid, &mut state, default_entry, tunnel, host_build, log,
             )?;
             plan.records = records_in(mounted_dir.as_deref());
             self.store.set_state(id, &state).step("save machine state")?;
             self.runtime.start(id, &plan).step("start the machine")?;
             launched.set(true);
             drop(locked);
-            self.await_ready(id, &state, provisioned, provision_s, t)
+            self.await_ready(id, &state, provisioned, provision_s, t, after_ssh)
         })();
-        // What a running machine of another caller uses stays: its SSH entry
-        // tunnel and its container.
         if started.is_err() && self.stop_unless_someone_elses(id, launched.get()) {
             let _ = tunnel.stop_ssh_entry(id);
             let _ = tunnel.stop_exit_link(id);
@@ -174,6 +172,7 @@ where
         id: &ProfileId,
         locked: Locked<'_, S>,
         profile: &Profile,
+        after_ssh: Option<&PostSshHook<'_>>,
     ) -> Result<StartOutcome, AppError> {
         let t = Instant::now();
         let secrets = if profile.agents_enabled {
@@ -195,7 +194,7 @@ where
             self.runtime.start(id, &plan).step("start the machine")?;
             launched.set(true);
             drop(locked);
-            let outcome = self.await_ready(id, &state, false, 0.0, t)?;
+            let outcome = self.await_ready(id, &state, false, 0.0, t, after_ssh)?;
             if plan.idle.browser_sleep_after.is_some() {
                 let _ = self.runtime.set_idle(id, plan.idle);
             }
@@ -327,6 +326,7 @@ where
         provisioned: bool,
         provision_s: f64,
         started: Instant,
+        after_ssh: Option<&PostSshHook<'_>>,
     ) -> Result<StartOutcome, AppError> {
         let settled = self
             .runtime
@@ -337,6 +337,9 @@ where
                 phase: MachinePhase::Ready,
                 ..
             } => {
+                if let Some(hook) = after_ssh {
+                    hook(id)?;
+                }
                 self.forget_browser_data(id, state)?;
                 crate::harness_permissions::reconcile_on_boot(
                     self.store,

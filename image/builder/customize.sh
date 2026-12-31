@@ -2,7 +2,12 @@
 set -euxo pipefail
 BASE_FS_UUID=00000000-0000-4000-8000-000000000001
 
-echo "UUID=$BASE_FS_UUID / ext4 errors=remount-ro,discard 0 1" > /etc/fstab
+groupadd -r proc 2>/dev/null || true
+printf 'UUID=%s / ext4 errors=remount-ro,discard 0 1\nproc /proc proc defaults,hidepid=invisible,gid=proc 0 0\n' "$BASE_FS_UUID" > /etc/fstab
+for unit in dbus.service systemd-logind.service systemd-networkd.service systemd-udevd.service; do
+  mkdir -p "/etc/systemd/system/${unit}.d"
+  printf '[Service]\nSupplementaryGroups=proc\n' > "/etc/systemd/system/${unit}.d/10-proc.conf"
+done
 echo debian > /etc/hostname
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tdebian\n' > /etc/hosts
 echo 'LANG=C.UTF-8' > /etc/locale.conf
@@ -18,6 +23,9 @@ systemctl enable systemd-networkd.service
 
 # The host's ssh client must not hand its locale to the guest.
 sed -i 's/^AcceptEnv/#AcceptEnv/' /etc/ssh/sshd_config
+mkdir -p /etc/ssh/sshd_config.d
+chmod 700 /etc/ssh/sshd_config.d
+chmod 600 /etc/ssh/sshd_config.d/* 2>/dev/null || true
 # No listener on the network: vsock port 22 is relayed to sshd on loopback, run per
 # connection, so a session's SSH_CLIENT names a local client rather than
 # «UNKNOWN 65535» (sshd's words for a peer without an IP address).
@@ -55,6 +63,14 @@ apt-mark hold "linux-image-cloud-$(dpkg --print-architecture)" "linux-image-$(ls
 update-initramfs -u -k all
 # Only the image's initrd lays the system layer in; the disk keeps nothing of it.
 rm -f /etc/initramfs-tools/scripts/local-bottom/system-layer
+# Remove world-readable kernel build configs and symbol maps after initramfs.
+# On amd64, build-kernel-amd64.sh still reads Debian's stock /boot/config-* as
+# its base config and removes /boot/config-* and /boot/System.map-* itself
+# (and build-system.sh enforces their removal on every architecture).
+rm -f /boot/System.map-*
+if [ "$(dpkg --print-architecture)" != "amd64" ]; then
+  rm -f /boot/config-*
+fi
 
 # Every profile gets its own machine-id on first boot.
 : > /etc/machine-id

@@ -137,6 +137,28 @@ pub fn plan_some(
     only: Option<&BTreeSet<String>>,
     no_copy: &dyn Fn(&str) -> bool,
 ) -> Plan {
+    let conflicts = Conflicts {
+        no_copy,
+        prefer_host: false,
+    };
+    plan_with_conflicts(base, host, guest, skip, now_s, only, conflicts)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Conflicts<'a> {
+    pub no_copy: &'a dyn Fn(&str) -> bool,
+    pub prefer_host: bool,
+}
+
+pub(crate) fn plan_with_conflicts(
+    base: &Tree,
+    host: &Tree,
+    guest: &Tree,
+    skip: &BTreeSet<String>,
+    now_s: i64,
+    only: Option<&BTreeSet<String>>,
+    conflicts: Conflicts<'_>,
+) -> Plan {
     let taken = |name: &str| host.contains_key(name) || guest.contains_key(name);
     let paths: BTreeSet<&String> = match only {
         Some(only) => only.iter().collect(),
@@ -154,8 +176,8 @@ pub fn plan_some(
             (false, false) => continue,
             (true, false) => one_side(Side::Host, h, g),
             (false, true) => one_side(Side::Guest, g, h),
-            (true, true) => match both_sides(path, h, g, now_s, &taken) {
-                Decision::Conflict { .. } if no_copy(path) => {
+            (true, true) => match both_sides(path, h, g, now_s, &taken, conflicts.prefer_host) {
+                Decision::Conflict { .. } if (conflicts.no_copy)(path) => {
                     unresolved.push(path.clone());
                     continue;
                 }
@@ -185,6 +207,7 @@ fn both_sides(
     g: Option<&Entry>,
     now_s: i64,
     taken: &impl Fn(&str) -> bool,
+    prefer_host: bool,
 ) -> Decision {
     if Entry::same(h, g) {
         return Decision::Agree(h.cloned());
@@ -194,11 +217,12 @@ fn both_sides(
         (Some(e), None) => Decision::Send(Side::Guest, e.clone(), None),
         (None, Some(e)) => Decision::Send(Side::Host, e.clone(), None),
         (Some(h), Some(g)) => {
-            // A directory beats a file; between two versions the newer wins.
+            // A directory beats a file. A snapshot can carry a later timestamp
+            // than the current host file, so keep its version as the copy.
             let winner = match (h, g) {
                 (Entry::Dir, _) => Side::Host,
                 (_, Entry::Dir) => Side::Guest,
-                _ if g.mtime_ns() > h.mtime_ns() => Side::Guest,
+                _ if !prefer_host && g.mtime_ns() > h.mtime_ns() => Side::Guest,
                 _ => Side::Host,
             };
             let (win, lose) = match winner {

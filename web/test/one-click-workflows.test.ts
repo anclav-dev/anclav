@@ -1,4 +1,4 @@
-/* Wave 2A one-click core UX tests: Create & Start, NoImageScreen, Browser,
+/* One-click core UX tests: Create & Start, NoImageScreen, Browser,
    Restart now CTAs, ExitDown, ReadyCheckRow, ConnectEditorDialog, FIFO queue,
    ProjectRow, HarnessAccess/Card, and disambiguated Light weight. */
 import { strict as assert } from 'node:assert'
@@ -46,14 +46,14 @@ afterEach(() => {
 
 function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   return {
-    id: 'w2a', name: 'Wave2A', state: 'running', exit: 'socks5',
+    id: 'one-click', name: 'OneClick', state: 'running', exit: 'socks5',
     hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
-    projects: 1, browserCap: 'ready', sshAlias: 'anclav-w2a', sshConfigEnabled: true,
+    projects: 1, browserCap: 'ready', sshAlias: 'anclav-one-click', sshConfigEnabled: true,
     location: 'local', encrypted: false, hostBuildEnabled: false, hostBuildMode: 'off',
     agentsEnabled: true, personaEnabled: true, exitPin: { mode: 'off' }, components: ['browser'],
     stale: false, exitChanged: false, outdated: false,
     device: {
-      hostname: 'debian-w2a', user: 'dev', cpu: 'neoverse-n1', timezone: 'UTC', locale: 'en_US.UTF-8',
+      hostname: 'debian-one-click', user: 'dev', cpu: 'neoverse-n1', timezone: 'UTC', locale: 'en_US.UTF-8',
       mac: '52:54:00:01:02:03', machineId: '0123456789abcdef0123456789abcdef', diskSerial: 'disk001',
     },
     resources: { cores: 4, memoryMib: 4096, diskMib: 65536 },
@@ -67,7 +67,7 @@ function sampleProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   }
 }
 
-describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', () => {
+describe('Create & Start, NoImageScreen, and Browser automation', () => {
   it('routes Create & Start per preset and skips start on Create stopped', async () => {
     setupNewProfileDefaults()
     const started: string[] = []
@@ -187,7 +187,7 @@ describe('Wave 2A — Create & Start, NoImageScreen, and Browser automation', ()
   })
 })
 
-describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow Open Network', () => {
+describe('Live Restart now CTAs, ExitDown recovery & ReadyCheckRow Open Network', () => {
   it('renders live Restart now in ProfileHeader, JournalSection and OverviewSection and ExitDown actions, and asks in ExitSection and HostBuildSection', async () => {
     const proxies: SavedProxyView[] = [{
       id: 'px-eu', name: 'EU Residential', kind: 'socks5', endpoint: 'eu.example:1080',
@@ -236,7 +236,7 @@ describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow O
     assert.equal(screen.queryByRole('button', { name: 'Restart now' }), null)
     eView.unmount()
     api.journalRows = async () => ({ settings: { on: true, keep: false }, tunnel: false, running: true, reading: false, rows: [] })
-    const jView = renderUi(h(JournalSection, { profileId: 'w2a', running: true, onRestart }))
+    const jView = renderUi(h(JournalSection, { profileId: 'one-click', running: true, onRestart }))
     await userClick(await screen.findByRole('button', { name: 'Restart now' }))
     jView.unmount()
     // A mode change asks before a restart in the section itself (host-build.test.ts):
@@ -280,7 +280,7 @@ describe('Wave 2A — Live Restart now CTAs, ExitDown recovery & ReadyCheckRow O
   })
 })
 
-describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess & i18n', () => {
+describe('1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess & i18n', () => {
   it('queues multiple agent installs FIFO, shows Queued, omits duplicate Connect, and shows Network on blocked host', async () => {
     const hA: HarnessRow = {
       id: 'claude-code', title: 'Claude Code', version: '2.0.0', installed: null, outdated: false,
@@ -362,7 +362,7 @@ describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess &
     api.listProjects = async () => [proj]
     api.connectExternalApp = async (_pid, appId) => {
       launched.push(appId)
-      return { sshAlias: 'anclav-w2a', guestPath: proj.guestPath, sshEnabled: true, launched: true, directRemote: true } as ConnectExternalResult
+      return { sshAlias: 'anclav-one-click', guestPath: proj.guestPath, sshEnabled: true, launched: true, directRemote: true } as ConnectExternalResult
     }
     const cView = renderUi(h(ConnectEditorDialog, { profile: sampleProfile(), open: true, onClose: () => {} }))
     await userClick(await screen.findByRole('button', { name: 'How to use Cursor' }))
@@ -382,7 +382,7 @@ describe('Wave 2A — 1-Click IDE, FIFO Agent Queue, ProjectRow, HarnessAccess &
     }
     renderUi(h(HarnessAccess, {
       h: codex, work: { busy: null, failed: () => undefined, harness: () => {}, key: () => {}, preset: () => {}, change: () => {} },
-      profileId: 'w2a', accounts: [], onAccounts: () => {}, onSignIn: () => {}, browserCap: 'notInstalled', onRestart: () => { restarted += 1 },
+      profileId: 'one-click', accounts: [], onAccounts: () => {}, onSignIn: () => {}, browserCap: 'notInstalled', onRestart: () => { restarted += 1 },
     }))
     await userClick(screen.getByRole('button', { name: 'Enable browser & restart' }))
     await waitFor(() => assert.equal(installedBrowser, true))

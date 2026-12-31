@@ -1,5 +1,4 @@
-/* Conventions that a machine can count, as a ratchet (carried over from
-   veil). Source: src/.
+/* Conventions that a machine can count, as a ratchet. Source: src/.
 
    - `exhaustive-deps disable`: a lint-disable comment for
      `react-hooks/exhaustive-deps`. A stale closure waits behind each one; use

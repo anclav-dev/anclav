@@ -1,5 +1,5 @@
-/* Settings → Keyboard (veil's `KeybindingsSettingsPanel`; the rebindings are
-   the core's) and Connection log (kept in the data directory). */
+/* Settings → Keyboard (rebindings stored by the core) and Connection log
+   (kept in the data directory). */
 import { useEffect, useState } from 'react'
 import {
   Columns2Icon, CompassIcon, DatabaseIcon, EraserIcon, FolderTreeIcon, HistoryIcon, KeyboardIcon,

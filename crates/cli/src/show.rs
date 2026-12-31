@@ -151,6 +151,10 @@ pub(crate) fn format_exit_lines(exit: &PublicExit) -> Vec<String> {
         PublicExit::Ssh(s) => {
             lines.push(format!("  exit        {exit}"));
             lines.push(format!("  host key    {}", s.fingerprint()));
+            if let Some(jump) = &s.jump {
+                lines.push(format!("  jump host   {}", jump.endpoint_label()));
+                lines.push(format!("  jump key    {}", jump.fingerprint()));
+            }
             if s.has_passphrase {
                 lines.push("  key auth    passphrase protected".into());
             }

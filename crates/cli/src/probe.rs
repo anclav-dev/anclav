@@ -134,6 +134,7 @@ pub fn run_reputation(ctx: &Ctx, id: &ProfileId, as_json: bool) -> Result<()> {
         id,
         &default_entry,
         ssh_opt,
+        &ctx.servers,
         &ctx.profiles,
         &ctx.proxies,
         &*ctx.vault,
@@ -235,10 +236,7 @@ fn format_reputation_lines(r: &IpQualityReport) -> Vec<String> {
         lines.push(format!("Location: {cc} · {tz}"));
     }
     if r.asn.is_some() || r.org.is_some() {
-        let asn = r
-            .asn
-            .as_deref()
-            .map_or_else(|| "-".to_owned(), redacted_shown);
+        let asn = r.asn.as_deref().map_or_else(|| "-".to_owned(), redacted_shown);
         let org = r.org.as_deref().map_or_else(String::new, redacted_shown);
         lines.push(format!("ASN/Org:  {asn} {org}"));
     }

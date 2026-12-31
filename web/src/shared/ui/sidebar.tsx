@@ -1,5 +1,5 @@
 /* Sidebar navigation row button (`SidebarMenuButton`) and list headers.
-   Row colours come from the `[data-app-sidebar]` tokens in t3.css. */
+   Row colours come from the `[data-app-sidebar]` tokens in theme.css. */
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";

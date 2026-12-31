@@ -1,4 +1,4 @@
-/* Markdown read into blocks and inline parts (veil's `chat/md.ts`), pure, no
+/* Markdown parsed into blocks and inline parts, pure TypeScript, no
    React. The text comes from a machine, so it is data: nothing here becomes
    HTML, a link is its words (the address is kept only to be shown), an image
    is its description — nothing is fetched and nothing opens. */

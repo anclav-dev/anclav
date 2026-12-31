@@ -59,7 +59,7 @@ export const esFiles: Record<string, string> = {
   'Copied': 'Copiado',
   'Copied the part shown: {shown}': 'Se copió la parte mostrada: {shown}',
   'Image\u0004picture': 'Imagen',
-  // The tree and the open files (veil's «Files»).
+  // The file tree and open files.
   'Reload the files': 'Recargar archivos',
   'Files of the machine': 'Archivos de la máquina',
   'Nothing in the open folders.': 'No hay nada en las carpetas abiertas.',

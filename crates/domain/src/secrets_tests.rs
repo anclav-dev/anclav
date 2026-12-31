@@ -113,3 +113,12 @@ fn disk_key_counts_in_is_empty_round_trips_and_is_redacted() {
             .is_none()
     );
 }
+
+#[test]
+fn exit_secrets_are_wiped_on_drop() {
+    fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
+    let mut secrets = ExitSecrets::default();
+    secrets.proxy_password = Some("s3cret".into());
+    wiped_on_drop(&secrets);
+    wiped_on_drop(&secrets.clone());
+}

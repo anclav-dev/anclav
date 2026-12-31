@@ -1,7 +1,6 @@
-/* Settings → App: General and About. The look is veil's settings sections
-   (`settings-layout`): one card under the page's own title, rows «title and note on the
-   left — control on the right». The language is the core's setting; About is
-   what this build is. */
+/* Settings → App: General and About (`settings-layout`): one card under the
+   page's own title, rows «title and note on the left — control on the right».
+   The language is the core's setting; About is what this build is. */
 import { useState } from 'react'
 import {
   ActivityIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, HashIcon, HeartPulseIcon, InfoIcon, LanguagesIcon,

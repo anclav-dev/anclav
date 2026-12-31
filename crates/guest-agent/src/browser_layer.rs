@@ -15,8 +15,8 @@ use anyhow::{Context, Result};
 use crate::browser_outcome::NoLayer;
 use crate::browser_override::probe_iso_volume_id;
 use crate::browser_plan::{
-    BrowserFonts, FONT_GROUPS_DIR, FONTCONFIG_DIR, FONTS_CONF, FONTS_CONF_SEEN, FONTS_DIR, FONTS_VOLUME_ID,
-    ISO_DISKS, LAYER_DIR, LAYER_DISK, ROOT_DIR, SQUASHFS_MAGIC, font_groups, fonts_conf,
+    BrowserFonts, FONT_GROUPS_DIR, FONTCONFIG_DIR, FONTS_CONF, FONTS_CONF_SEEN, FONTS_DIR, ISO_DISKS,
+    LAYER_DIR, LAYER_DISK, ROOT_DIR, SQUASHFS_MAGIC, font_groups, fonts_conf, is_fonts_volume_id,
 };
 use crate::browser_profile;
 use crate::browser_view;
@@ -41,6 +41,11 @@ pub fn mount_layer(deadline: &Deadline) -> Result<()> {
         &["-t", "squashfs", "-o", "ro", disk, LAYER_DIR],
     )
     .map(drop)
+}
+
+/// Whether the read-only browser squashfs layer (`/dev/vdc`) is attached.
+pub fn has_layer() -> bool {
+    layer_disk().is_some()
 }
 
 fn layer_disk() -> Option<&'static str> {
@@ -134,9 +139,10 @@ pub fn fonts(
     })
 }
 
-/// The disk of the person's fonts: an ISO 9660 disk whose Volume ID is `"FONTS"`.
+/// The disk of the person's fonts: an ISO 9660 disk whose Volume ID is `"MEDIA0"`
+/// (or legacy `"FONTS"`).
 fn font_disk() -> Option<&'static str> {
     ISO_DISKS
         .into_iter()
-        .find(|d| probe_iso_volume_id(Path::new(d)).as_deref() == Some(FONTS_VOLUME_ID))
+        .find(|d| probe_iso_volume_id(Path::new(d)).as_deref().is_some_and(is_fonts_volume_id))
 }

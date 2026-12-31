@@ -58,7 +58,7 @@ export const koFiles: Record<string, string> = {
   'Copied': '복사됨',
   'Copied the part shown: {shown}': '표시된 부분 복사됨: {shown}',
   'Image\u0004picture': '이미지',
-  // The tree and the open files (veil's "Files").
+  // The file tree and open files.
   'Reload the files': '파일 다시 불러오기',
   'Files of the machine': '머신의 파일',
   'Nothing in the open folders.': '열린 폴더에 항목이 없습니다.',

@@ -21,7 +21,7 @@ use std::io::{ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use anclav_domain::{DIRECT_HARNESS_DIR, Harness, SlotId};
+use anclav_domain::{DIRECT_HARNESS_DIR, Harness, LEGACY_DIRECT_HARNESS_DIR, SlotId};
 use anyhow::{Context, Result, bail};
 use rustix::fs::{Mode, OFlags, open};
 
@@ -160,6 +160,7 @@ fn harness_present(
     config_path.exists()
         || config_dir_exists
         || home.join(DIRECT_HARNESS_DIR).join(harness.id()).is_dir()
+        || home.join(LEGACY_DIRECT_HARNESS_DIR).join(harness.id()).is_dir()
         || home.join(LOCAL_BIN_REL).join(cmd).exists()
         || system_bins.iter().any(|dir| Path::new(dir).join(cmd).exists())
 }

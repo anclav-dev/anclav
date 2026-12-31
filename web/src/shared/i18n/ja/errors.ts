@@ -97,8 +97,6 @@ export const jaErrors: Record<string, string> = {
   'https:// proxies are not supported: use http:// or socks5://.':
     'https:// プロキシには対応していません。http:// または socks5:// を使用してください。',
   'The line has no port: add it as host:port.': 'ポートが含まれていません。host:port 形式で追加してください。',
-  'A % in the user or password needs two hex digits after it; a % itself is %25.':
-    'ユーザー名やパスワード内の % の後ろには 16 進数 2 桁が必要です。% 自体は %25 と記述します。',
   'The line is not like host:port, user:pass@host:port or host:port:user:pass.':
     'host:port、user:pass@host:port、または host:port:user:pass の形式ではありません。',
   'The password was given twice.': 'パスワードが二重に指定されています。',

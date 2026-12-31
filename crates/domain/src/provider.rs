@@ -7,6 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::variables::SecretValue;
 
@@ -146,10 +147,18 @@ impl TryFrom<String> for ApiKey {
 }
 
 impl From<ApiKey> for String {
-    fn from(k: ApiKey) -> Self {
-        k.0
+    fn from(mut k: ApiKey) -> Self {
+        std::mem::take(&mut k.0)
     }
 }
+
+impl Drop for ApiKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for ApiKey {}
 
 impl fmt::Debug for ApiKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -188,7 +197,9 @@ mod tests {
 
     #[test]
     fn keys_are_plain_and_never_shown() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
         let k = ApiKey::try_from("sk-ant-api03-AbC_d.e".to_owned()).unwrap();
+        wiped_on_drop(&k);
         assert_eq!(format!("{k:?}"), "ApiKey(***)");
         for bad in [
             "short",

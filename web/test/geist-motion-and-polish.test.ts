@@ -97,8 +97,8 @@ function sampleSettings(): AppSettings {
 }
 
 describe('Geist motion keyframes, surfaces, overlays & rounded spotlight', () => {
-  it('defines GPU-only Geist keyframes in t3.css and uses var(--radius-md) on spotlight overlays', () => {
-    const t3Css = readFileSync(new URL('../src/styles/t3.css', import.meta.url), 'utf8')
+  it('defines GPU-only Geist keyframes in theme.css and uses var(--radius-md) on spotlight overlays', () => {
+    const themeCss = readFileSync(new URL('../src/styles/theme.css', import.meta.url), 'utf8')
     for (const token of [
       '--animate-enter: page-enter var(--duration-popup) var(--ease-out) both;',
       '--animate-drawer-in: drawer-in var(--duration-surface) var(--ease-drawer) both;',
@@ -110,12 +110,12 @@ describe('Geist motion keyframes, surfaces, overlays & rounded spotlight', () =>
       '@keyframes fade-in',
       '@keyframes section-in',
     ]) {
-      assert.ok(t3Css.includes(token), `t3.css must define ${token}`)
+      assert.ok(themeCss.includes(token), `theme.css must define ${token}`)
     }
     for (const kf of ['page-enter', 'drawer-in', 'sheet-up', 'section-in']) {
-      const start = t3Css.indexOf(`@keyframes ${kf}`)
-      const end = t3Css.indexOf('}', t3Css.indexOf('to {', start))
-      assert.match(t3Css.slice(start, end + 1), /to\s*\{\s*opacity:\s*1;\s*transform:\s*none;/, `${kf} must settle to transform: none`)
+      const start = themeCss.indexOf(`@keyframes ${kf}`)
+      const end = themeCss.indexOf('}', themeCss.indexOf('to {', start))
+      assert.match(themeCss.slice(start, end + 1), /to\s*\{\s*opacity:\s*1;\s*transform:\s*none;/, `${kf} must settle to transform: none`)
     }
 
     const tokensCss = readFileSync(new URL('../src/styles/design-tokens.css', import.meta.url), 'utf8')

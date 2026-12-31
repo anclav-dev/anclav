@@ -92,6 +92,7 @@ impl<P: ProfileStore, S: ServerStore, K: ServerVault + SecretVault> MachineRunti
         Self::check_start_allowed(id, &profile, &server)?;
         self.check_part(&server)?;
         crate::exit_check::refuse_login_exit(&self.servers, &server, &plan.network.exit)?;
+        crate::exit_check::refuse_routed_exit(&self.servers, &profile.exit, &plan.network.exit)?;
         let target_arch = Self::target_arch(&server, plan)?;
         let report = self.helper(&server, id, &MachineCommand::Status, &[])?;
         if report.state == UnitState::Running {

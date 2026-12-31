@@ -264,22 +264,22 @@ fn disks(plan: &BootPlan) -> Vec<DiskSpec> {
         read_only: false,
     };
     let system = DiskSpec {
-        serial: plan.disk_serial.second().as_str().to_owned(),
+        serial: plan.disk_serial.for_layer(&plan.name, "system").as_str().to_owned(),
         path: plan.system_layer.clone(),
         read_only: true,
     };
     let browser = plan.browser_layer.as_ref().map(|path| DiskSpec {
-        serial: plan.disk_serial.third().as_str().to_owned(),
+        serial: plan.disk_serial.for_layer(&plan.name, "browser").as_str().to_owned(),
         path: path.clone(),
         read_only: true,
     });
     let fonts = plan.browser_fonts.as_ref().map(|path| DiskSpec {
-        serial: plan.disk_serial.fonts().as_str().to_owned(),
+        serial: plan.disk_serial.for_layer(&plan.name, "fonts").as_str().to_owned(),
         path: path.clone(),
         read_only: true,
     });
     let browser_override = plan.browser_override.as_ref().map(|path| DiskSpec {
-        serial: plan.disk_serial.browser_override().as_str().to_owned(),
+        serial: plan.disk_serial.for_layer(&plan.name, "override").as_str().to_owned(),
         path: path.clone(),
         read_only: true,
     });

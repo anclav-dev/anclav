@@ -3,23 +3,25 @@
 //! bounded 64 KiB sub-frames cap compressed and uncompressed bytes with a trailing SHA-256.
 
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 
 use anclav_domain::{BUNDLE_MAX_DISK_BYTES, BundleError};
 use flate2::Compression;
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::bundle_crypto::io_to_bundle_err;
+#[path = "bundle_frames.rs"]
+mod frames;
+use frames::{FrameReader, FrameWriter};
 
 pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_PROFILE_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_SECRETS_BYTES: u64 = 2 * 1024 * 1024;
 pub(crate) const MAX_DISK_BYTES: u64 = BUNDLE_MAX_DISK_BYTES;
 
-const MAX_FRAME_BYTES: usize = 64 * 1024;
 const STREAM_BUF_BYTES: usize = 64 * 1024;
 const SHA256_LEN: usize = 32;
 const COMPRESSED_OVERHEAD_BYTES: u64 = 256 * 1024;
@@ -29,15 +31,6 @@ const COMPRESSED_OVERHEAD_BYTES: u64 = 256 * 1024;
 pub(crate) enum StreamError {
     Bundle(BundleError),
     Io(io::Error),
-}
-
-impl StreamError {
-    pub(crate) fn into_adapter_error(self) -> anclav_app::AdapterError {
-        match self {
-            Self::Bundle(b) => Box::new(b),
-            Self::Io(e) => Box::new(e),
-        }
-    }
 }
 
 impl From<BundleError> for StreamError {
@@ -55,6 +48,7 @@ pub(crate) enum EntryKind {
     Profile = 2,
     Secrets = 3,
     Disk = 4,
+    UserData = 5,
 }
 
 impl EntryKind {
@@ -65,6 +59,7 @@ impl EntryKind {
             2 => Ok(Self::Profile),
             3 => Ok(Self::Secrets),
             4 => Ok(Self::Disk),
+            5 => Ok(Self::UserData),
             _ => Err(BundleError::InvalidPassphraseOrCorrupt),
         }
     }
@@ -156,6 +151,51 @@ pub(crate) fn write_file_entry(
     w.write_all(&digest)
 }
 
+/// Streams `file` (exactly `expected_len` bytes) into a framed uncompressed entry with SHA-256 footer.
+/// Used for already-compressed streams such as gzipped portable user-data archives.
+pub(crate) fn write_raw_file_entry(
+    w: &mut impl Write,
+    kind: EntryKind,
+    file: &mut File,
+    expected_len: u64,
+) -> io::Result<()> {
+    write_entry_header(w, kind, EntryCompression::None, expected_len)?;
+    let mut hasher = Sha256::new();
+    let mut fw = FrameWriter(w);
+    let mut buf = vec![0u8; STREAM_BUF_BYTES];
+    let mut remaining = expected_len;
+    while remaining > 0 {
+        let want = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
+        let n = file.read(&mut buf[..want])?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "staged file shrank during bundle export",
+            ));
+        }
+        hasher.update(&buf[..n]);
+        fw.write_all(&buf[..n])?;
+        remaining -= n as u64;
+    }
+    fw.finish()?;
+    let digest: [u8; SHA256_LEN] = hasher.finalize().into();
+    w.write_all(&digest)
+}
+
+/// Streams a framed entry directly into `out_file`, verifying its declared length and SHA-256.
+pub(crate) fn read_entry_to_file(
+    r: &mut impl Read,
+    max_bytes: u64,
+    out_file: &mut File,
+    mut before_write: impl FnMut(&File, u64) -> io::Result<()>,
+) -> Result<u64, StreamError> {
+    let (compression, declared) = read_entry_meta(r, max_bytes)?;
+    stream_decode_entry(r, compression, declared, compressed_cap(max_bytes), |chunk| {
+        before_write(out_file, chunk.len() as u64)?;
+        out_file.write_all(chunk)
+    })
+}
+
 /// Reads an entry (after its `EntryKind` byte was read) into a zeroizing buffer with strict caps.
 pub(crate) fn read_entry_to_vec(
     r: &mut impl Read,
@@ -181,6 +221,7 @@ pub(crate) fn read_entry_to_sparse_file(
     r: &mut impl Read,
     max_bytes: u64,
     out_file: &mut File,
+    mut before_write: impl FnMut(&File, u64, bool) -> io::Result<()>,
 ) -> Result<u64, StreamError> {
     let (compression, declared) = read_entry_meta(r, max_bytes)?;
     let mut pending_zeros: u64 = 0;
@@ -190,6 +231,7 @@ pub(crate) fn read_entry_to_sparse_file(
                 .checked_add(chunk.len() as u64)
                 .ok_or_else(|| io::Error::other("sparse offset overflow"))?;
         } else {
+            before_write(out_file, chunk.len() as u64, pending_zeros > 0)?;
             if pending_zeros > 0 {
                 let skip =
                     i64::try_from(pending_zeros).map_err(|_| io::Error::other("sparse seek overflow"))?;
@@ -250,9 +292,14 @@ pub(crate) fn stream_decode_entry(
             fr.finish(res)?;
         }
         EntryCompression::Gzip => {
-            let mut gz = GzDecoder::new(FrameReader::new(r, max_compressed));
+            let mut gz = GzDecoder::new(BufReader::new(FrameReader::new(r, max_compressed)));
             let res = decode_loop(&mut gz, declared, &mut buf, &mut hasher, &mut total, &mut sink);
-            gz.into_inner().finish(res)?;
+            let br = gz.into_inner();
+            let trailing_in_buf = !br.buffer().is_empty();
+            br.into_inner().finish(res)?;
+            if trailing_in_buf {
+                return Err(BundleError::InvalidPassphraseOrCorrupt.into());
+            }
         }
     }
     if total != declared {
@@ -288,113 +335,5 @@ fn decode_loop(
         }
         hasher.update(&buf[..n]);
         sink(&buf[..n]).map_err(StreamError::Io)?;
-    }
-}
-
-struct FrameWriter<'a, W: Write>(&'a mut W);
-
-impl<W: Write> FrameWriter<'_, W> {
-    fn finish(self) -> io::Result<()> {
-        self.0.write_all(&0u32.to_le_bytes())
-    }
-}
-
-impl<W: Write> Write for FrameWriter<'_, W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut offset = 0;
-        while offset < buf.len() {
-            let take = MAX_FRAME_BYTES.min(buf.len() - offset);
-            let len = u32::try_from(take).map_err(|_| io::Error::other("frame length overflow"))?;
-            self.0.write_all(&len.to_le_bytes())?;
-            self.0.write_all(&buf[offset..offset + take])?;
-            offset += take;
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
-    }
-}
-
-struct FrameReader<'a, R: Read> {
-    inner: &'a mut R,
-    remaining_in_frame: usize,
-    compressed_read: u64,
-    max_compressed: u64,
-    limit_exceeded: bool,
-    done: bool,
-}
-
-impl<'a, R: Read> FrameReader<'a, R> {
-    fn new(inner: &'a mut R, max_compressed: u64) -> Self {
-        Self {
-            inner,
-            remaining_in_frame: 0,
-            compressed_read: 0,
-            max_compressed,
-            limit_exceeded: false,
-            done: false,
-        }
-    }
-
-    fn finish(mut self, res: Result<(), StreamError>) -> Result<(), StreamError> {
-        if self.limit_exceeded {
-            return Err(BundleError::TooLarge.into());
-        }
-        res?;
-        let mut sink = [0u8; 64];
-        while !self.done {
-            let n = self.read(&mut sink).map_err(|e| {
-                if self.limit_exceeded {
-                    BundleError::TooLarge
-                } else {
-                    io_to_bundle_err(e)
-                }
-            })?;
-            if n > 0 {
-                return Err(BundleError::InvalidPassphraseOrCorrupt.into());
-            }
-        }
-        Ok(())
-    }
-}
-
-fn bundle_io(err: BundleError) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, err)
-}
-
-impl<R: Read> Read for FrameReader<'_, R> {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.done {
-            return Ok(0);
-        }
-        if self.remaining_in_frame == 0 {
-            let mut hdr = [0u8; 4];
-            self.inner.read_exact(&mut hdr)?;
-            let len = u32::from_le_bytes(hdr) as usize;
-            if len == 0 {
-                self.done = true;
-                return Ok(0);
-            }
-            if len > MAX_FRAME_BYTES {
-                return Err(bundle_io(BundleError::InvalidPassphraseOrCorrupt));
-            }
-            match self.compressed_read.checked_add(len as u64) {
-                Some(next) if next <= self.max_compressed => self.compressed_read = next,
-                _ => {
-                    self.limit_exceeded = true;
-                    return Err(bundle_io(BundleError::TooLarge));
-                }
-            }
-            self.remaining_in_frame = len;
-        }
-        let want = out.len().min(self.remaining_in_frame);
-        let n = self.inner.read(&mut out[..want])?;
-        if n == 0 {
-            return Err(bundle_io(BundleError::InvalidPassphraseOrCorrupt));
-        }
-        self.remaining_in_frame -= n;
-        Ok(n)
     }
 }

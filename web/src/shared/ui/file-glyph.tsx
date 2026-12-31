@@ -1,4 +1,4 @@
-/* A file's icon by its name (veil's `FileGlyph`): the kind shows by the
+/* A file's icon by its name (`FileGlyph`): the kind shows by the
    icon's shape, not a colour (docs/DESIGN.md §6). */
 import {
   FileArchiveIcon, FileCode2Icon, FileCogIcon, FileIcon, FileImageIcon, FileJsonIcon, FileLockIcon,

@@ -1,4 +1,4 @@
-/* Live 4-line syntax-highlighted code + Veil-style diff preview card shown
+/* Live 4-line syntax-highlighted code + diff preview card shown
    directly under «Code theme» in Settings → Appearance → Code. Reflects the
    chosen code theme, code font (`--font-mono`) and code size (`--code-font-size`)
    live with 3px left change bars, dual line-number gutters, and word-level

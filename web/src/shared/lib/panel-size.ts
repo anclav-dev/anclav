@@ -1,5 +1,5 @@
 /* The widths of the window's side panels: the sidebar on the left and a
-   profile's tools panel on the right (veil's `lib/panelSize.ts`).
+   profile's tools panel on the right.
 
    Each is dragged with the mouse by its inner edge (`app/PanelEdge.tsx`) and
    remembered in the browser (`localStorage`): this is the view, not work

@@ -156,7 +156,7 @@ function CoreFieldsZone({
       sshForm={form.sshForm} onSshForm={form.setSshForm}
       onChange={onExitChange}
       onProxyAdded={proxy => src.setProxies(prev => prev.some(p => p.id === proxy.id) ? prev : [...prev, proxy])}
-      placedOn={form.place === 'server' ? src.server || undefined : undefined}
+      placedOn={form.place === 'server' ? src.server || '' : undefined}
       allowLocalDetect={!remoteOnly && !locationDisabled && form.place !== 'server'}
     />
   )

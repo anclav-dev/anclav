@@ -13,7 +13,7 @@ use std::path::Path;
 use anclav_domain::EnvVar;
 use anyhow::{Context, Result};
 
-use crate::rules::{OLD_SESSION_FILES, session_files};
+use crate::rules::{OLD_SESSION_FILES, SSHD_CONFIG_DIR, SSHD_DIR_MODE, session_files};
 use crate::system::write_if_changed;
 
 pub fn apply(vars: &[EnvVar]) -> Result<()> {
@@ -34,6 +34,10 @@ pub fn apply(vars: &[EnvVar]) -> Result<()> {
         }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
+            if dir == Path::new(SSHD_CONFIG_DIR) {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(SSHD_DIR_MODE))
+                    .with_context(|| format!("set the mode of {}", dir.display()))?;
+            }
         }
         write_if_changed(path, &f.content)?;
         if let Some(mode) = f.mode {

@@ -74,7 +74,7 @@ if [ -z "$PROXY" ] && [ -r /etc/resolv.conf ]; then
   cp -L /etc/resolv.conf "$W/root/etc/resolv.conf"
 fi
 # Each may be unmounted already (set -e holds in the trap too).
-trap 'umount -R "$W/root" 2>/dev/null || :; umount "$W/base" 2>/dev/null || :; umount "$W" 2>/dev/null || :' EXIT
+trap 'umount "$W/upper/proc" 2>/dev/null || :; umount -R "$W/root" 2>/dev/null || :; umount "$W/base" 2>/dev/null || :; umount "$W" 2>/dev/null || :' EXIT
 
 APT=(-q -y)
 if [ -n "$PROXY" ]; then
@@ -161,9 +161,13 @@ while new_elves "$W/upper" "$SEEN" > "$NEW" && [ -s "$NEW" ]; do
   bring_up "${OWNERS[@]}"
 done
 # The proof: every ELF file in the layer finds what it loads in the layer alone,
-# with no base under it.
+# with no base under it. Rosetta binfmt_misc needs /proc inside chroot.
+mkdir -p "$W/upper/proc"
+mount --bind /proc "$W/upper/proc"
 chroot "$W/upper" test -x "$LDSO" || { echo "The browser layer has no $LDSO" >&2; exit 1; }
 MISSING=$(loads "$W/upper" "$SEEN" | grep '^not found' | sort -u || true)
+umount "$W/upper/proc"
+rmdir "$W/upper/proc" 2>/dev/null || true
 if [ -n "$MISSING" ]; then
   echo "The browser layer does not stand on its own; nothing in it has:" >&2
   echo "$MISSING" >&2

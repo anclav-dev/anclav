@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -183,6 +184,20 @@ impl DiskSerial {
         &self.0
     }
 
+    /// Derives a 20-hex serial for a secondary disk layer using a host-only
+    /// `scope` so the guest cannot relate layer serials from the root serial alone.
+    #[must_use]
+    pub fn for_layer(&self, scope: &str, place: &str) -> Self {
+        let mut h = Sha256::new();
+        h.update(scope.as_bytes());
+        h.update(b":");
+        h.update(self.0.as_bytes());
+        h.update(b":");
+        h.update(place.as_bytes());
+        let digest = h.finalize();
+        Self(hex_encode(&digest[..DISK_SERIAL_MAX / 2]))
+    }
+
     /// The serial of the machine's second disk (the system layer; the browser's
     /// layer had this place before): fixed for the profile, different between
     /// profiles, unrelated-looking to this one.
@@ -351,5 +366,32 @@ mod tests {
         );
         assert_ne!(a.third(), a.second());
         assert_eq!(a.third(), a.third());
+    }
+
+    #[test]
+    fn layer_serials_depend_on_scope_and_differ_from_legacy_fnv() {
+        let a = DiskSerial::try_from("0123456789abcdef0123".to_owned()).unwrap();
+        let b = DiskSerial::try_from("0123456789abcdef0124".to_owned()).unwrap();
+        let sys = a.for_layer("profile-a", "system");
+        let brw = a.for_layer("profile-a", "browser");
+        let fnt = a.for_layer("profile-a", "fonts");
+        let ovr = a.for_layer("profile-a", "override");
+        for s in [&sys, &brw, &fnt, &ovr] {
+            assert_eq!(s.as_str().len(), DISK_SERIAL_MAX);
+            assert!(is_lower_hex(s.as_str()));
+            assert_eq!(DiskSerial::try_from(s.as_str().to_owned()), Ok(s.clone()));
+            assert_ne!(s, &a);
+        }
+        assert_ne!(sys, brw);
+        assert_ne!(sys, fnt);
+        assert_ne!(sys, ovr);
+        assert_ne!(brw, fnt);
+        assert_ne!(sys, a.second());
+        assert_ne!(brw, a.third());
+        assert_ne!(fnt, a.fonts());
+        assert_ne!(ovr, a.browser_override());
+        assert_eq!(sys, a.for_layer("profile-a", "system"));
+        assert_ne!(sys, a.for_layer("profile-b", "system"));
+        assert_ne!(sys, b.for_layer("profile-a", "system"));
     }
 }

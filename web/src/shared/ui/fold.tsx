@@ -2,9 +2,8 @@
    content.
 
    What is rarely needed goes here: the raw error in English, the file
-   path, the manual fallback. The chevron and the rotation are like T3's
-   collapsed section; closed by default (Geist Collapse: «default
-   closed»). */
+   path, the manual fallback. The chevron rotates smoothly as the section
+   opens; closed by default (Geist Collapse: «default closed»). */
 import type { ReactNode } from 'react'
 import { ChevronRightIcon } from 'lucide-react'
 

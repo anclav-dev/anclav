@@ -1,9 +1,9 @@
-/* Protection against one bad screen (carried over from veil's `Boundary`).
+/* Protection against one bad screen (`Boundary`).
 
    Without an error boundary React tears down the whole tree: a blank window
    with nothing to press. The boundary shows what broke and a way out — a
-   reload — on the page's own background, full screen (a block with padding
-   gave a grey stripe across in veil). */
+   reload — on the page's own background, full screen (without outer padding
+   that would leave a grey stripe across). */
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 

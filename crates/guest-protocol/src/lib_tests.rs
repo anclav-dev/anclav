@@ -182,7 +182,7 @@ fn a_browsers_cookies_fit_a_line_and_an_open_from_before_prefs_reads() {
 
 #[test]
 fn browser_addon_messages_and_protocol_version_round_trip() {
-    assert_eq!(PROTOCOL_VERSION, 13);
+    assert_eq!(PROTOCOL_VERSION, 14);
     let id = anclav_domain::AddonId::try_from("dark-reader").unwrap();
     let begin = HostMessage::BrowserAddonInstall {
         request: 7,

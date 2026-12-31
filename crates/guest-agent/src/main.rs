@@ -51,7 +51,7 @@ mod clock;
 mod endpoints;
 #[cfg(target_os = "linux")]
 mod files;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod files_stream;
 #[cfg(target_os = "linux")]
 mod files_transfer;

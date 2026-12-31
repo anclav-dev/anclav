@@ -1,4 +1,4 @@
-/* A choice from a list (veil's `OptionSelect`): T3's dropdown (`ui/select`)
+/* A choice from a list (`OptionSelect`): dropdown (`ui/select`)
    with ready labels — the control of a settings row. An empty value
    («— choose —») is an ordinary item with the value `''`. */
 import { Fragment, type ReactNode } from 'react'

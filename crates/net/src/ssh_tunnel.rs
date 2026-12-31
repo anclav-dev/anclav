@@ -7,6 +7,9 @@
 //! lives (`supervise`) and stops it with zero `unsafe` (`SIGTERM` -> grace ->
 //! `SIGKILL` -> `wait`).
 
+#[path = "ssh_tunnel_jump.rs"]
+mod jump;
+pub use jump::probe_ssh_host_key_via;
 #[path = "ssh_tunnel_agent.rs"]
 mod agent;
 #[path = "ssh_tunnel_keyscan.rs"]
@@ -31,6 +34,7 @@ use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -38,6 +42,7 @@ use zeroize::Zeroizing;
 
 pub use keyscan::{host_key_from_keyscan, probe_ssh_host_key};
 pub use reap::reap_orphan_ssh_tunnel;
+pub(crate) use supervise::global_reconnects as reconnect_count;
 
 /// PID file name written for running VM `SSH` exit tunnels so orphans can be reaped.
 pub const SSH_EXIT_PID_FILE: &str = "ssh-exit.pid";
@@ -76,6 +81,8 @@ pub struct SshTunnelConfig {
     /// a pipe to the machine's server link): `ssh` reaches the server only
     /// through it, never directly.
     pub route: Option<ProxyPipe>,
+    /// A standalone bastion. Never combined with a server link.
+    pub jump: Option<Box<anclav_domain::SshJumpHost>>,
 }
 
 impl fmt::Debug for SshTunnelConfig {
@@ -88,6 +95,7 @@ impl fmt::Debug for SshTunnelConfig {
             .field("private_key", &"[REDACTED]")
             .field("passphrase", &self.passphrase.as_ref().map(|_| "[REDACTED]"))
             .field("route", &self.route)
+            .field("jump", &self.jump)
             .finish()
     }
 }
@@ -176,6 +184,12 @@ pub(crate) fn validate_host_port(host: &str, port: u16) -> Result<(), SshTunnelE
 }
 
 fn validate_config(cfg: &SshTunnelConfig) -> Result<(), SshTunnelError> {
+    if let Some(jump) = &cfg.jump {
+        if cfg.route.is_some() {
+            return Err(invalid("jump", "cannot combine with a server link"));
+        }
+        jump::validate(jump)?;
+    }
     validate_host_port(&cfg.host, cfg.port)?;
     validate_user(&cfg.user)?;
     let kh = cfg.known_hosts_line.trim();
@@ -241,45 +255,18 @@ fn build_ssh_args(cfg: &SshTunnelConfig, files: &ops::Files<'_>) -> Vec<OsString
         OsString::from("-D"),
         // `ops::socket_path` made sure `ssh` takes it as it is.
         files.socket.as_os_str().to_owned(),
-        OsString::from("-p"),
-        OsString::from(cfg.port.to_string()),
-        OsString::from("-i"),
-        // `-i` expands `%` tokens; a standalone argv element needs no quotes.
-        OsString::from(files.public_key.to_string_lossy().replace('%', "%%")),
     ];
-    push_opt(&mut args, "ExitOnForwardFailure", "yes");
-    push_opt(&mut args, "IdentitiesOnly", "yes");
-    push_opt(&mut args, "IdentityAgent", ssh_option_path(files.agent));
-    for (key, value) in [
-        ("BatchMode", "yes"),
-        ("StreamLocalBindMask", "0177"),
-        ("StreamLocalBindUnlink", "yes"),
-        ("PubkeyAuthentication", "yes"),
-        ("PasswordAuthentication", "no"),
-        ("KbdInteractiveAuthentication", "no"),
-        ("ForwardAgent", "no"),
-        ("ForwardX11", "no"),
-        ("PermitLocalCommand", "no"),
-        ("Tunnel", "no"),
-        ("UpdateHostKeys", "no"),
-        ("ServerAliveInterval", "15"),
-        ("ServerAliveCountMax", "3"),
-        ("ConnectTimeout", "15"),
-        ("StrictHostKeyChecking", "yes"),
-        ("GlobalKnownHostsFile", "/dev/null"),
-        ("ControlMaster", "no"),
-        ("ControlPath", "none"),
-        ("ControlPersist", "no"),
-    ] {
-        push_opt(&mut args, key, value);
-    }
-    push_opt(
-        &mut args,
-        "UserKnownHostsFile",
-        ssh_option_path(files.known_hosts),
-    );
+    args.extend(jump::login_args(
+        cfg.port,
+        files.public_key,
+        files.agent,
+        files.known_hosts,
+    ));
     if let Some(pipe) = &cfg.route {
         push_opt(&mut args, "ProxyCommand", pipe.command());
+        push_opt(&mut args, "CheckHostIP", "no");
+    } else if let Some(command) = &files.jump {
+        push_opt(&mut args, "ProxyCommand", command);
         push_opt(&mut args, "CheckHostIP", "no");
     }
     args.push(OsString::from("--"));
@@ -337,7 +324,11 @@ impl SshTunnel {
             ssh_bin: ssh_bin.to_owned(),
             timeout,
         };
-        let child = launcher.launch(&|| false)?;
+        let child = launcher.launch(&|| false).inspect_err(|_| {
+            if let Some(pf) = pid_file {
+                let _ = fs::remove_file(pf);
+            }
+        })?;
         let (running, supervisor) = supervise::watch(launcher, child).inspect_err(|_| {
             if let Some(pf) = pid_file {
                 let _ = fs::remove_file(pf);
@@ -360,6 +351,11 @@ impl SshTunnel {
 
     pub fn pid(&self) -> Option<u32> {
         self.running.pid()
+    }
+
+    /// Monotonic counter incremented each time the supervisor restarts `ssh`.
+    pub fn reconnects(&self) -> Arc<AtomicU64> {
+        self.running.reconnects()
     }
 
     /// Whether `ssh` runs right now (between a drop and its restart, it does not).

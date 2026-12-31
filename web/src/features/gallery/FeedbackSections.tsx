@@ -1,4 +1,4 @@
-/* The gallery's display and feedback pieces carried over from veil: alerts
+/* The gallery's display and feedback pieces: alerts
    and status lines, the empty state, toasts, key caps, chips and closable
    tabs, folds, facts and code, avatars and progress, a table, a popover, the
    confirmation, the right-click menu and the folded sidebar rail. */

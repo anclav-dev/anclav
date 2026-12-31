@@ -1,4 +1,4 @@
-/* Regression tests for Wave 1 frontend audit fixes:
+/* Regression tests for direct-host, remote KVM, and browser fixes:
    - BrowserSection skips auto takeBrowserFonts('macos') on direct_host & remote KVM profiles
    - ConnectEditorDialog resolves real remote home on direct_host (running & stopped)
    - BrowserSection restart confirmation survives BrowserNotInstalled unmount and skips direct_host
@@ -118,7 +118,7 @@ async function selectComboOption(label: string, optionName: string) {
   await userPress(option)
 }
 
-describe('Wave 1 audit regression fixes', () => {
+describe('Direct-host, remote KVM, and browser regression fixes', () => {
   it('does not call api.takeBrowserFonts when switching Browser OS to macOS on direct_host or remote KVM profiles', async () => {
     const changes: BrowserChange[] = []
     let fontCalls = 0

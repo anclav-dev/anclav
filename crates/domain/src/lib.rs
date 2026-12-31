@@ -122,10 +122,11 @@ pub use browser_logins::{
 };
 pub use browser_logins_db::decode_browser_logins_db;
 pub use bundle::{
-    BUNDLE_FORMAT_VERSION, BUNDLE_MAX_DISK_BYTES, BUNDLE_MAX_PASSPHRASE_BYTES, BUNDLE_MIN_PASSPHRASE_LEN,
-    BundleError, BundleExportInfo, BundleExportOptions, BundleExportReport, BundleImportOptions,
-    BundleManifest, PortableProfile, count_portable_secrets, exit_preview, module_labels,
-    validate_bundle_passphrase, validate_unlock_passphrase,
+    BUNDLE_FORMAT_VERSION, BUNDLE_MAX_DISK_BYTES, BUNDLE_MAX_PASSPHRASE_BYTES, BUNDLE_MAX_USER_DATA_BYTES,
+    BUNDLE_MAX_USER_DATA_ENTRIES, BUNDLE_MIN_PASSPHRASE_LEN, BUNDLE_SPARSE_VERSION, BUNDLE_USER_DATA_VERSION,
+    BundleDiskMode, BundleError, BundleExportInfo, BundleExportOptions, BundleExportReport,
+    BundleImportOptions, BundleManifest, PortableProfile, count_portable_secrets, exit_preview,
+    module_labels, validate_bundle_passphrase, validate_unlock_passphrase,
 };
 pub use civil_time::UtcDateTime;
 pub use component::{Component, Components};
@@ -170,7 +171,8 @@ pub use harness::{
     HARNESS_ARTIFACT_MAX_BYTES, HARNESS_CACHE_ARCH, HARNESS_CACHE_MANIFEST_MAX_BYTES, HARNESS_CHUNK_BYTES,
     HARNESS_ROOT, Harness, HarnessCacheError, HarnessCacheKey, HarnessCacheSummary, HarnessPermissions,
     HarnessStageAnswer, HarnessStageAsk, HashedDigests, HttpsUrl, InnerPath, Install, InstallProgress,
-    InstallStep, LAUNCHER_START, LaunchText, LaunchValue, LaunchVar, Opens, PROGRESS_EVERY, Pack, Package,
+    InstallStep, LAUNCHER_START, LEGACY_DIRECT_HARNESS_DIR, LaunchText, LaunchValue, LaunchVar, Opens,
+    PROGRESS_EVERY, Pack, Package,
     Packing, PermissionMode, PermissionModeError, PlainName, PlanError, SLOT_ID_MAX, SLOT_NAME_MAX,
     SettledSet, SignIn, SignInFolder, SlotId, SlotName, Sum, UpdateCheck, VarName, content_length,
     digest_of_sum, due_updates, environment as harness_environment, harness_of_program, in_use_script,
@@ -293,9 +295,10 @@ pub use sqlite_read::{
     read_table_with_wal as read_sqlite_table_with_wal,
 };
 pub use ssh_exit::{
-    DEFAULT_SSH_PORT, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, PublicSshExit, SshExit,
-    SshExitError, parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host, validate_ssh_host_key,
-    validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key, validate_ssh_user,
+    DEFAULT_SSH_PORT, MAX_SSH_PASSPHRASE_BYTES, MAX_SSH_PRIVATE_KEY_BYTES, PublicSshExit, PublicSshJumpHost,
+    SshExit, SshExitError, SshJumpHost, parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host,
+    validate_ssh_host_key, validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key,
+    validate_ssh_user,
 };
 pub use sync_report::{GuestVersion, REPORT_PATHS, SyncReport, ToReview};
 pub use template::{

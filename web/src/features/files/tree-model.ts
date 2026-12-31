@@ -1,4 +1,4 @@
-/* «Files»'s tree as data (veil's `lib/fileTree.ts`, for the machine's paths):
+/* «Files»'s tree as data (for the machine's paths):
    which rows show — the unfolded folders' entries, dot names left out when
    hidden — in the order the keys walk them, and the filter over the folders
    read so far: the names that match, with every folder above them unfolded

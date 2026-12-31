@@ -1,9 +1,9 @@
-/* State shade → a T3 label and banner variant.
+/* State shade → label and banner variant.
 
    The console's data speaks in «shades» (`riskTone`: good,
-   attention, bad, accent), while T3's labels and banners have their own
+   attention, bad, accent), while labels and banners have their own
    variants. The mapping is here, one for the whole console. The accent
-   is our orange: in T3 it is the `info` variant, and our `--info` is
+   is our orange: it maps to the `info` variant, and our `--info` is
    orange. */
 export type Tone = 'neutral' | 'ok' | 'warn' | 'bad' | 'accent'
 
@@ -21,7 +21,7 @@ export function alertVariant(tone: Tone): AlertVariant {
 }
 
 
-/** Dot colour by tone. Neutral — no dot, as in T3: the dot appears only
+/** Dot colour by tone. Neutral has no dot: the dot appears only
  *  when there's something to say with colour. */
 export function dotClass(tone: Tone): string | null {
   return tone === 'ok' ? 'bg-success' : tone === 'warn' ? 'bg-warning'

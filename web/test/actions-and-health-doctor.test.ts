@@ -1,4 +1,4 @@
-/* Wave 2B UI tests: BrowserVaultPopover, ConnectionLog Block/Unblock,
+/* UI tests: BrowserVaultPopover, ConnectionLog Block/Unblock,
    ProxyLibrarySection Remove failed, StartResourceHost lowRam/lowDisk recovery,
    WorkspaceTopBar Ports chip, McpSection 1-click install, SystemHealthDialog
    doctor + fixes, AddServerDialog auto-check/install, and server-problems. */
@@ -85,7 +85,7 @@ function stubSettings(): AppSettings {
   }
 }
 
-describe('Wave 2B: BrowserVaultPopover', () => {
+describe('BrowserVaultPopover', () => {
   it('filters entries, copies user/pass/TOTP, renders live TOTP, and pastes directly via RFB', async () => {
     const copied: Array<[string, string, string]> = []
     const pasted: Array<[string, string, string]> = []
@@ -134,7 +134,7 @@ describe('Wave 2B: BrowserVaultPopover', () => {
   })
 })
 
-describe('Wave 2B: 1-click network, proxy, resource, and port actions', () => {
+describe('1-click network, proxy, resource, and port actions', () => {
   it('blocks and unblocks a host directly from ConnectionLog', async () => {
     const changes: unknown[] = []
     api.listConnections = async () => [
@@ -232,7 +232,7 @@ describe('Wave 2B: 1-click network, proxy, resource, and port actions', () => {
   })
 })
 
-describe('Wave 2B: MCP 1-click, System Health Doctor, and AddServer', () => {
+describe('MCP 1-click, System Health Doctor, and AddServer', () => {
   it('installs and removes MCP clients in 1 click and folds Manual config', async () => {
     let clients: McpClientView[] = [
       { id: 'claude_desktop', title: 'Claude Desktop', detected: true, installed: false, configPath: '~/Library/Application Support/Claude/claude_desktop_config.json' },

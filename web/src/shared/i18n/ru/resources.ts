@@ -124,6 +124,12 @@ export const ruResources: Record<string, string> = {
   'Delete snapshot?': 'Удалить снимок?',
   'Delete snapshot «{name}»? This cannot be undone.': 'Удалить снимок «{name}»? Это действие нельзя отменить.',
   'Snapshot created': 'Снимок создан',
+  'Back up the current disk first?': 'Сначала сохранить текущий диск?',
+  'Back up and restore': 'Сохранить и восстановить',
+  'The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.': 'В старом снимке «{name}» не указан размер диска. Снимок может быть неполным. Перед восстановлением anclav сохранит текущий диск в отдельном снимке.',
+  'The disk image is empty or its size differs from the snapshot record.': 'Образ диска пуст или его размер отличается от указанного в снимке.',
+  'Restore did not finish. You can find backup {id} in the snapshot list.': 'Восстановление не завершено. Резервную копию {id} можно найти в списке снимков.',
+  'Snapshot restored. The previous disk is in the snapshot list.': 'Снимок восстановлен. Предыдущий диск доступен в списке снимков.',
   'Snapshot restored': 'Снимок восстановлен',
   'Snapshot deleted': 'Снимок удалён',
   'This snapshot is not there any more.': 'Этого снимка больше нет.',
@@ -220,4 +226,6 @@ export const ruResources: Record<string, string> = {
   'Space this profile takes on disk out of its limit': 'Место, которое этот профиль занимает на диске из заданного предела',
   'This profile runs directly on your server': 'Этот профиль работает напрямую на вашем сервере',
   'Snapshot pages': 'Страницы снимков',
+  'Back up the current disk before restoring this older snapshot.':
+    'Создайте резервный снимок текущего диска перед восстановлением этого старого снимка.',
 }

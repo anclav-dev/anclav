@@ -392,5 +392,7 @@ export const es: Record<string, string> = {
   'Checks': 'Comprobaciones',
   'Copied password · clears in 30s': 'Contraseña copiada · se borrará en 30 s',
   '{n} files left': 'Quedan {n} archivos',
+  'The jump host configuration is not valid.': 'La configuración del servidor de salto no es válida.',
+  'Choose a server first to configure the SSH Proxy exit.': 'Elige primero un servidor para configurar la salida de proxy SSH.',
   ...esWinEngine,
 }

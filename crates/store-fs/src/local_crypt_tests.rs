@@ -199,3 +199,23 @@ fn local_crypt_roundtrip_create_mount_write_detach_wrong_key_remount_and_cleanup
     assert!(!remounted.exists() || !cfg!(target_os = "macos"));
     crypt.detach(&id).unwrap();
 }
+
+#[test]
+fn mount_recovers_interrupted_restore_backup_before_checking_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = Layout::new(dir.path());
+    let id = ProfileId::try_from("enc-recover").unwrap();
+    let profile_dir = layout.profile(&id);
+    let backup = profile_dir.join(".pre-restore-backup-1");
+    fs::create_dir_all(&backup).unwrap();
+    fs::write(backup.join("marker"), b"ok").unwrap();
+
+    let crypt = HdiutilLocalCrypt::new(layout.clone());
+    let key = DiskKey::generate(&mut StdRng::seed_from_u64(303));
+    // Mount will fail because the synthetic backup dir is not a real sparsebundle/gocryptfs dir,
+    // but recovery must restore it to the live container path first.
+    let _ = crypt.mount(&id, &key);
+    assert!(layout.vault_bundle(&id).is_dir());
+    assert_eq!(fs::read(layout.vault_bundle(&id).join("marker")).unwrap(), b"ok");
+    assert!(!backup.exists());
+}

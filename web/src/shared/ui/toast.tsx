@@ -2,11 +2,9 @@
 
    The look is the popups' (`popup-surface`), a shadow, sliding in from below,
    leaving downwards or by swiping, a circled cross in the corner, an icon
-   by type. The logic is ours and as before: one message at a time (a new
-   one pushes out the old one), 3.5 s, the place — the bottom right corner,
-   as it was. T3 also has a stack of messages here, binding to
-   conversations, «copy error» buttons and expanding details — the console
-   does not need these, they were not taken. */
+   by type. One message is shown at a time (a new one pushes out the old one)
+   for 3.5 s in the bottom-right corner — kept intentionally simple without
+   stacked queues or expandable details. */
 import { Toast } from "@base-ui/react/toast";
 import { CircleAlertIcon, CircleCheckIcon, InfoIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -65,9 +63,8 @@ function ToastProvider({ children, compact = false }: { children: ReactNode; com
   );
 }
 
-/* Classes — from T3's `Toasts` for the `bottom-right` position, without
-   the stack: there is always one message, so the stack's index and offsets
-   are always zero. */
+/* Bottom-right toast viewport without stacking: there is always at most one
+   message visible, so stack indices and offsets are always zero. */
 function Toasts({ compact }: { compact: boolean }) {
   const { toasts } = Toast.useToastManager();
   return (

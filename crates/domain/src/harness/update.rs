@@ -11,7 +11,9 @@ use super::Harness;
 /// Where the guest agent keeps each harness: `<HARNESS_ROOT>/<id>/<version>`.
 pub const HARNESS_ROOT: &str = "/opt/harness";
 /// Where a Direct VPS profile keeps them, under the server user's home.
-pub const DIRECT_HARNESS_DIR: &str = ".local/share/anclav/harnesses";
+pub const DIRECT_HARNESS_DIR: &str = ".local/share/harnesses";
+/// Earlier Direct VPS harness path kept for upgrade and uninstall cleanup.
+pub const LEGACY_DIRECT_HARNESS_DIR: &str = ".local/share/anclav/harnesses";
 
 /// What the catalog this app carries says of an installed version. A newer
 /// version of a harness comes only with a newer app: the catalog pins each
@@ -101,7 +103,8 @@ pub fn in_use_script() -> String {
     format!(
         "for p in /proc/[0-9]*; do readlink \"$p/exe\"; done 2>/dev/null \
          | sed -n -e 's#^{HARNESS_ROOT}/\\([a-z0-9._-]*\\)/.*#\\1#p' \
-         -e 's#^/.*/{DIRECT_HARNESS_DIR}/\\([a-z0-9._-]*\\)/.*#\\1#p' | sort -u\n"
+         -e 's#^/.*/{DIRECT_HARNESS_DIR}/\\([a-z0-9._-]*\\)/.*#\\1#p' \
+         -e 's#^/.*/{LEGACY_DIRECT_HARNESS_DIR}/\\([a-z0-9._-]*\\)/.*#\\1#p' | sort -u\n"
     )
 }
 
@@ -185,6 +188,10 @@ mod tests {
         let script = in_use_script();
         assert!(script.contains("readlink \"$p/exe\""), "{script}");
         assert!(script.contains("s#^/opt/harness/"), "{script}");
+        assert!(
+            script.contains("s#^/.*/.local/share/harnesses/"),
+            "{script}"
+        );
         assert!(
             script.contains("s#^/.*/.local/share/anclav/harnesses/"),
             "{script}"

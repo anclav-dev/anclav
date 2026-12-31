@@ -18,7 +18,7 @@ use crate::retry::Retries;
 use crate::scan::{Rules, Scanner};
 use crate::state::State;
 pub use crate::status::{Changes, Status, Stop, ToReview};
-use crate::tree::{Entry, Hash, Tree, remove_under};
+use crate::tree::{Entry, Hash, Tree};
 use crate::wire::WireError;
 
 /// How often a cycle looks for a project folder that went.
@@ -90,6 +90,7 @@ pub struct Engine {
     pub(crate) marks: Marks,
     pub(crate) state: State,
     status: Status,
+    base_status: report::BaseStatus,
     /// Changes that were refused, and when to try them again.
     pub(crate) retries: Retries,
     /// What the Mac's own git config names inside the project, and its hooks.
@@ -106,6 +107,8 @@ pub struct Engine {
     saved: Instant,
     /// Another folder at the project's path, refused or just taken for it.
     other: folder::OtherFolder,
+    /// Whether the stale pre-restore base has already been reset for this session.
+    restore_base: folder::RestoreBase,
     /// Many deletions at once on a side, waiting ([`crate::mass`]).
     pub(crate) mass: crate::mass::Guard,
     /// Git object deletions waiting for their replacements ([`crate::objects_hold`]).
@@ -149,6 +152,7 @@ impl Engine {
             marks: Marks::default(),
             state,
             status: Status::default(),
+            base_status: report::BaseStatus::Recount,
             retries: Retries::default(),
             host_git: crate::hostgit::Watched::default(),
             accepted: HashMap::new(),
@@ -159,6 +163,7 @@ impl Engine {
             dirty: false,
             saved: Instant::now(),
             other: folder::OtherFolder::default(),
+            restore_base: folder::RestoreBase::default(),
             mass: crate::mass::Guard::default(),
             objects: crate::objects_hold::ObjectsHold::default(),
             project,
@@ -246,6 +251,7 @@ impl Engine {
         if !self.folder_there() {
             return Ok(Cycle::default());
         }
+        let only = only.filter(|_| !self.state.restore_pending);
         let (phases, agree, conflicts_settled) = self.plan(only.as_ref(), now_s);
         let changes = phases.iter().map(Vec::len).sum();
         self.status.pending = changes;
@@ -278,12 +284,7 @@ impl Engine {
         let refused = track.refused;
         for a in &agree {
             if let Action::Agree { path, entry } = a {
-                match entry {
-                    Some(e) => {
-                        self.state.base.insert(path.clone(), e.clone());
-                    }
-                    None => remove_under(&mut self.state.base, path),
-                }
+                self.record_base(path, entry.clone());
                 self.retries.succeeded(path);
                 self.dirty = true;
             }
@@ -292,6 +293,7 @@ impl Engine {
             self.save();
         }
         self.report(refused, too_big);
+        self.finish_restore(refused, too_big);
         Ok(Cycle {
             changes,
             refused,
@@ -343,7 +345,12 @@ impl Engine {
         skip.extend(self.guest_errors.iter().cloned());
         skip.extend(self.retries.waiting(Instant::now()).cloned());
         let ref_path = |p: &str| sides.kind(p, EntryKind::File) == GitKind::Ref;
-        let mut plan = merge::plan_some(base, host_tree, &self.guest, &skip, now_s, only, &ref_path);
+        let conflicts = merge::Conflicts {
+            no_copy: &ref_path,
+            prefer_host: self.state.restore_pending,
+        };
+        let mut plan =
+            merge::plan_with_conflicts(base, host_tree, &self.guest, &skip, now_s, only, conflicts);
         self.mass.hold(&mut plan.deletes, base, Instant::now());
         self.objects
             .hold(&mut plan.deletes, &plan.files, host_tree, &self.guest);
@@ -376,7 +383,7 @@ impl Engine {
         let dirs: Vec<Action> = plan.dirs.drain(..).chain(to_guest_dirs).collect();
         // What only the host gives is never in the base.
         for path in host_only {
-            self.state.base.remove(&path);
+            self.forget_host_only(&path);
         }
         let settled = plan.conflicts();
         let phases = vec![plan.renames, dirs, files, refs, plan.deletes, plan.copies];

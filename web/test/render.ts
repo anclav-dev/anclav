@@ -1,4 +1,4 @@
-/* Render tests (carried over from veil): render a component as the app does
+/* Render tests: render a component as the app does
    and check what the person sees, with Testing Library.
 
        import { h, renderUi, screen, userClick } from './render.ts'

@@ -111,7 +111,7 @@ export function ReviewDialog({ profileId, target, onClose }: {
   )
 }
 
-/** The unified / side-by-side diff in Veil style: syntax-highlighted with
+/** Unified / side-by-side diff view: syntax-highlighted with
  *  word-level accents, 3px change bars, dual line numbers, and `<VisibleText />`
  *  so hidden characters show as their codes and nothing sits out of sight. */
 function Diff({ review, path }: { review: ReviewView; path: string }) {

@@ -20,6 +20,7 @@ pub(super) fn sample_cfg(passphrase: Option<&str>) -> SshTunnelConfig {
         known_hosts_line: format!("[example.com]:2222 ssh-ed25519 {TEST_ED25519_BLOB}"),
         private_key: Zeroizing::new("-----BEGIN OPENSSH PRIVATE KEY-----\nTESTKEY".to_owned()),
         passphrase: passphrase.map(|p| Zeroizing::new(p.to_owned())),
+        jump: None,
         route: None,
     }
 }
@@ -42,6 +43,7 @@ fn files<'a>(
     known_hosts: &'a Path,
 ) -> ops::Files<'a> {
     ops::Files {
+        jump: None,
         socket,
         public_key,
         agent,
@@ -76,21 +78,19 @@ fn build_ssh_args_listen_on_a_private_socket_and_log_in_through_the_agent() {
     let line = args_text(&build_ssh_args(
         &cfg,
         &files(
-            Path::new("/run/x/ssh-exit-1-0/s"),
-            Path::new("/run/x/ssh-exit-1-0/id.pub"),
-            Path::new("/run/x/ssh-exit-1-0/a"),
-            Path::new("/run/x/ssh-exit-1-0/known_hosts"),
+            Path::new("/run/x/s-1-0/s"),
+            Path::new("/run/x/s-1-0/id.pub"),
+            Path::new("/run/x/s-1-0/a"),
+            Path::new("/run/x/s-1-0/known_hosts"),
         ),
     ));
-    assert!(
-        line.starts_with("-F none -N -T -D /run/x/ssh-exit-1-0/s -p 2222 -i /run/x/ssh-exit-1-0/id.pub ")
-    );
+    assert!(line.starts_with("-F none -N -T -D /run/x/s-1-0/s -p 2222 -i /run/x/s-1-0/id.pub "));
     assert!(!line.contains("127.0.0.1"), "no TCP listener: {line}");
-    let required_opts = "ExitOnForwardFailure=yes IdentitiesOnly=yes IdentityAgent=/run/x/ssh-exit-1-0/a \
+    let required_opts = "ExitOnForwardFailure=yes IdentitiesOnly=yes IdentityAgent=/run/x/s-1-0/a \
         BatchMode=yes StreamLocalBindMask=0177 StreamLocalBindUnlink=yes PubkeyAuthentication=yes PasswordAuthentication=no KbdInteractiveAuthentication=no \
         ForwardAgent=no ForwardX11=no PermitLocalCommand=no Tunnel=no UpdateHostKeys=no \
         ServerAliveInterval=15 ServerAliveCountMax=3 ConnectTimeout=15 StrictHostKeyChecking=yes \
-        UserKnownHostsFile=/run/x/ssh-exit-1-0/known_hosts GlobalKnownHostsFile=/dev/null \
+        UserKnownHostsFile=/run/x/s-1-0/known_hosts GlobalKnownHostsFile=/dev/null \
         ControlMaster=no ControlPath=none ControlPersist=no";
     for opt in required_opts.split_whitespace() {
         let needle = format!("-o {opt}");
@@ -182,6 +182,16 @@ fn parse_keyscan_output_prefers_ed25519_and_computes_exact_fingerprint() {
         keyscan::parse_keyscan_output(&rsa_only).unwrap().key_type,
         "ssh-rsa"
     );
+    let sk_ed = format!("example.com sk-ssh-ed25519@openssh.com {TEST_ED25519_BLOB}\n");
+    assert_eq!(
+        keyscan::parse_keyscan_output(&sk_ed).unwrap().key_type,
+        "sk-ssh-ed25519@openssh.com"
+    );
+    let sk_ecdsa = format!("example.com sk-ecdsa-sha2-nistp256@openssh.com {TEST_RSA_BLOB}\n");
+    assert_eq!(
+        keyscan::parse_keyscan_output(&sk_ecdsa).unwrap().key_type,
+        "sk-ecdsa-sha2-nistp256@openssh.com"
+    );
     assert!(matches!(
         keyscan::parse_keyscan_output("# only comments\nexample.com ssh-ed25519 !!!bad!!!\n"),
         Err(SshTunnelError::InvalidHostKey(_))
@@ -202,11 +212,16 @@ fn reap_orphan_ssh_tunnel_terminates_only_matching_ssh_tunnel() {
     let tmp = tempfile::tempdir().unwrap();
     let run = tmp.path();
     let ours = format!(
-        "/usr/bin/ssh -F none -N -T -D {0}/ssh-exit-1-0/s -i {0}/ssh-exit-1-0/id.pub -- u@h",
+        "/usr/bin/ssh -F none -N -T -D {0}/s-1-0/s -i {0}/s-1-0/id.pub -- u@h",
         run.display()
     );
     assert!(reap::is_ssh_tunnel_args(&ours, run));
-    let agent = format!("/usr/bin/ssh-agent -D -a {}/ssh-exit-1-0/a", run.display());
+    let legacy = format!(
+        "/usr/bin/ssh -F none -N -T -D {0}/ssh-exit-1-0/s -i {0}/ssh-exit-1-0/id.pub -- u@h",
+        run.display()
+    );
+    assert!(reap::is_ssh_tunnel_args(&legacy, run));
+    let agent = format!("/usr/bin/ssh-agent -D -a {}/s-1-0/a", run.display());
     assert!(reap::is_ssh_tunnel_args(&agent, run));
     assert!(!reap::is_ssh_tunnel_args(
         "/usr/bin/ssh-agent -D -a /tmp/x/a",
@@ -224,16 +239,18 @@ fn reap_orphan_ssh_tunnel_terminates_only_matching_ssh_tunnel() {
     ));
 
     let pid_file = run.join(SSH_EXIT_PID_FILE);
-    let stale = run.join("ssh-exit-stale");
+    let stale = run.join("s-stale");
+    let legacy_stale = run.join("ssh-exit-stale");
     fs::create_dir(&stale).unwrap();
+    fs::create_dir(&legacy_stale).unwrap();
     fs::write(&pid_file, std::process::id().to_string()).unwrap();
     reap_orphan_ssh_tunnel(&pid_file);
-    assert!(!pid_file.exists() && !stale.exists());
+    assert!(!pid_file.exists() && !stale.exists() && !legacy_stale.exists());
 
     // `sleep 30; :` keeps `sh` from exec-ing `sleep`, so `ps` shows these args.
     let fake_ssh = run.join("ssh");
     std::os::unix::fs::symlink("/bin/sh", &fake_ssh).unwrap();
-    let socket_arg = format!("{}/ssh-exit-1-0/s", run.display());
+    let socket_arg = format!("{}/s-1-0/s", run.display());
     let spawn = |args: &[&str]| {
         Command::new(&fake_ssh)
             .args(args)

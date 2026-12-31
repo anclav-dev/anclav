@@ -156,3 +156,50 @@ fn start_fails_fast_when_local_image_arch_mismatches_server_arch() {
     let arm_spec = spec::vm_spec_for_arch(&plan, Vec::new(), anclav_domain::Arch::Arm64);
     assert_eq!(arm_spec.kernel.format, anclav_vmm_protocol::KernelFormat::Raw);
 }
+
+#[test]
+fn start_rejects_ssh_exit_targeting_routed_server_before_ssh() {
+    let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let run = dir.path().join("r");
+    let mut server = server_with_health("x86_64", "6.12.0");
+    server.host = ServerHost::try_from("198.51.100.10").unwrap();
+    server.port = NonZeroU16::new(22).unwrap();
+    server.route = "socks5://127.0.0.1:1080".parse::<Exit>().unwrap().split().0;
+    let profile = remote_profile(&server.id, false);
+    let mut plan = sample_plan(&profile);
+    let mut ssh = anclav_domain::SshExit {
+        host: "::ffff:198.51.100.10".into(),
+        port: 22,
+        user: anclav_domain::TUNNEL_USER.into(),
+        host_key: String::new(),
+        names: anclav_domain::ProxyNames::Proxy,
+        private_key: String::new(),
+        passphrase: None,
+        server: None,
+        jump: None,
+    };
+    plan.network.exit = Exit::Ssh(Box::new(ssh.clone()));
+    let id = profile.id.clone();
+    let remote = Arc::new(SshRemote::new(
+        PathBuf::from("/nonexistent-cli"),
+        run.clone(),
+        dir.path().to_path_buf(),
+        |_| PathBuf::from("/nonexistent-known-hosts"),
+    ));
+    let machines = TestMachines::new(remote, OneProfile(profile), OneServer(server), EmptyVault, run, 1);
+    let err = machines.start(&id, &plan).unwrap_err();
+    assert!(err.to_string().contains("saved server route"), "{err}");
+
+    ssh.host = "target.internal".into();
+    ssh.jump = Some(Box::new(anclav_domain::SshJumpHost {
+        host: "::ffff:198.51.100.10".into(),
+        port: 22,
+        user: anclav_domain::TUNNEL_USER.into(),
+        host_key: String::new(),
+        private_key: String::new(),
+        passphrase: None,
+    }));
+    plan.network.exit = Exit::Ssh(Box::new(ssh));
+    let err = machines.start(&id, &plan).unwrap_err();
+    assert!(err.to_string().contains("saved server route"), "{err}");
+}

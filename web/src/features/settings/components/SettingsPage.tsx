@@ -1,4 +1,4 @@
-/* Settings (veil's `screens/Settings.tsx` frame): clean single-word section
+/* Settings frame: clean single-word section
    navigation on the left (`SettingsSidebarNav`, 8 sections in 2 groups +
    search), a breadcrumb on top (`SettingsBreadcrumb`), and the section on the
    right — only it scrolls. The section is in the address `#settings/<section>`,

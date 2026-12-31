@@ -58,7 +58,7 @@ export const zhFiles: Record<string, string> = {
   'Copied': '已复制',
   'Copied the part shown: {shown}': '已复制当前显示部分：{shown}',
   'Image\u0004picture': '图片',
-  // The tree and the open files (veil's «Files»).
+  // The file tree and open files.
   'Reload the files': '重新加载文件',
   'Files of the machine': '虚拟机文件',
   'Nothing in the open folders.': '已展开的文件夹中没有文件。',

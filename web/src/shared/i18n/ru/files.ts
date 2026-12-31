@@ -59,7 +59,7 @@ export const ruFiles: Record<string, string> = {
   'Copied': 'Скопировано',
   'Copied the part shown: {shown}': 'Скопирована показанная часть: {shown}',
   'Image\u0004picture': 'Картинка',
-  // The tree and the open files (veil's «Files»).
+  // The file tree and open files.
   'Reload the files': 'Перечитать файлы',
   'Files of the machine': 'Файлы машины',
   'Nothing in the open folders.': 'В открытых папках ничего нет.',

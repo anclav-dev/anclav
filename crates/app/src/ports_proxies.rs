@@ -36,7 +36,7 @@ pub struct SaveProxyInput {
     pub host: String,
     pub port: u16,
     pub user: Option<String>,
-    /// `None` keeps an existing password for the same user on update/dedup.
+    /// `None` keeps an existing password for the same protocol, endpoint and user.
     pub password: Option<String>,
     pub names: ProxyNames,
     pub last_check: Option<ProxyCheck>,
@@ -87,6 +87,7 @@ impl fmt::Debug for BulkImportItem {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BulkImportReport {
     pub added: Vec<SavedProxy>,
+    pub updated: Vec<SavedProxy>,
     pub skipped_duplicates: usize,
 }
 

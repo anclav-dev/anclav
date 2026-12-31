@@ -26,13 +26,8 @@ pub(super) struct Preset {
     pub shared: &'static [&'static str],
 }
 
-/// Opt-outs for agent manager UIs (T3 Code, Orca) that spawn servers or shells
-/// inside the guest over SSH; always active alongside the harness presets.
-pub(super) const FRONTEND_ENV: &[(&str, &str)] = &[
-    ("DO_NOT_TRACK", "1"),
-    ("T3CODE_TELEMETRY_ENABLED", "false"),
-    ("ORCA_TELEMETRY_DISABLED", "1"),
-];
+/// Standard opt-out variables kept active for agent sessions.
+pub(super) const FRONTEND_ENV: &[(&str, &str)] = &[("DO_NOT_TRACK", "1")];
 
 /// Telemetry hosts used by agent manager UIs when running inside the guest.
 pub(super) const FRONTEND_HOSTS: &[&str] = &["ingest.t3.codes"];
@@ -115,6 +110,7 @@ const CLAUDE_CODE: Preset = Preset {
         ("DISABLE_TELEMETRY", "1"),
         ("DISABLE_ERROR_REPORTING", "1"),
         ("DISABLE_AUTOUPDATER", "1"),
+        ("DISABLE_GROWTHBOOK", "1"),
         ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
         ("DO_NOT_TRACK", "1"),
     ],
@@ -123,9 +119,11 @@ const CLAUDE_CODE: Preset = Preset {
         "statsig.anthropic.com",
         // Sentry DSN (`SENTRY_INGEST_HOST` in the binary).
         "o1158394.ingest.us.sentry.io",
+        // Anthropic telemetry CDN host.
+        "s-cdn.anthropic.com",
     ],
-    // Datadog logs intake with a public client key (the binary).
-    shared: &["http-intake.logs.us5.datadoghq.com"],
+    // Third-party logging and browser telemetry beacons (Datadog, Sift).
+    shared: &["http-intake.logs.us5.datadoghq.com", "hexagon-cdn.com"],
 };
 
 /// Codex CLI 0.174.0 (github.com/openai/codex, codex-rs). No environment switch for

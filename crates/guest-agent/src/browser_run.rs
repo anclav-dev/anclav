@@ -56,11 +56,7 @@ impl Browser {
         };
         let chrome_pref = if tab_discard_minutes > 0
             && !prefs.contains("toolkit.legacyUserProfileCustomizations.stylesheets")
-        {
-            TAB_SLEEPER_USER_CHROME_PREF
-        } else {
-            ""
-        };
+        { TAB_SLEEPER_USER_CHROME_PREF } else { "" };
         let prefs = format!("{}{chrome_pref}{prefs}", http3_pref(udp));
         let url = url.as_ref();
         // Wait for an in-flight close before starting fresh.
@@ -80,6 +76,7 @@ impl Browser {
         }
         drop(run);
         mount_layer(deadline).context("the browser's layer")?;
+        let _ = crate::system_layer::sync_browser_openers(true);
         self.prepare(&prefs, tab_discard_minutes)
             .context("the browser's folders")?;
         let (config, tabs_on) = self.with_tabs(config);
@@ -100,11 +97,7 @@ impl Browser {
         let update = ov_dir.as_deref().and_then(Path::to_str);
         let exe = tabs_on.then(|| std::env::current_exe().ok()).flatten();
         let tab_host = exe.as_deref().and_then(Path::to_str);
-        let laid = Laid {
-            update,
-            limits,
-            tab_host,
-        };
+        let laid = Laid { update, limits, tab_host };
         self.forget_tabs();
         let args = script_args(&self.user, &home, screen, config, &fonts, laid, page.as_deref());
         let child = Command::new("unshare")

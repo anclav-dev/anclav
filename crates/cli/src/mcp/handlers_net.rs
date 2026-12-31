@@ -38,7 +38,7 @@ pub(crate) fn ssh_exit_view(s: &PublicSshExit) -> Value {
         ProxyNames::Proxy => "proxy",
         ProxyNames::Host => "host",
     };
-    json!({
+    let mut view = json!({
         "kind": "ssh",
         "host": s.host,
         "port": s.port,
@@ -46,7 +46,11 @@ pub(crate) fn ssh_exit_view(s: &PublicSshExit) -> Value {
         "fingerprint": s.fingerprint(),
         "names": names,
         "has_passphrase": s.has_passphrase,
-    })
+    });
+    if let Some(jump) = &s.jump {
+        view["jump"] = json!({"host":jump.host,"port":jump.port,"user":jump.user,"fingerprint":jump.fingerprint(),"has_passphrase":jump.has_passphrase});
+    }
+    view
 }
 
 fn opt_port(args: &Map<String, Value>, key: &str) -> Result<Option<u16>> {
@@ -181,6 +185,7 @@ pub(super) fn mcp_ssh_exit_opts<'a>(
         Some(other) => bail!("'names' must be 'proxy' or 'host', got '{other}'"),
     };
     let opts = SshExitResolve {
+        jump: None,
         endpoint_override: None,
         ssh_server: Some(ssh_server),
         ssh_key: None,

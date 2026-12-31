@@ -6,22 +6,29 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use thiserror::Error;
 use zeroize::Zeroize as _;
 
 use crate::proxy::{ProxyNames, is_local_host};
 use crate::server::ServerId;
 
+#[path = "ssh_jump.rs"]
+mod jump;
+pub use jump::{PublicSshJumpHost, SshJumpHost};
 #[path = "ssh_exit_validate.rs"]
 mod validate;
+#[path = "ssh_exit_wire.rs"]
+mod wire;
 
 pub use validate::{
     parse_ssh_exit_url, ssh_host_key_fingerprint, validate_ssh_host, validate_ssh_host_key,
     validate_ssh_passphrase, validate_ssh_port, validate_ssh_private_key, validate_ssh_user,
 };
 
-use validate::{format_endpoint_label, format_known_hosts_line, validate_all_fields};
+use validate::{
+    canonicalize_ssh_host, format_endpoint_label, format_known_hosts_line, validate_all_fields,
+};
 
 /// Default TCP port for SSH connections.
 pub const DEFAULT_SSH_PORT: u16 = 22;
@@ -51,53 +58,51 @@ pub enum SshExitError {
     InvalidPassphrase,
     #[error("SSH URL must be ssh://user@host[:port] without password, path, query, or fragment")]
     InvalidUrl,
+    #[error("an SSH exit accepts one jump host and no saved server route")]
+    InvalidJump,
 }
 
 /// Complete SSH proxy exit including its private key and optional passphrase.
 ///
 /// Secrets are wiped on drop (`Zeroize`) and never formatted in `Debug` or `Display`.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "RawSshExit")]
 pub struct SshExit {
     pub host: String,
-    #[serde(default = "default_ssh_port")]
     pub port: u16,
     pub user: String,
     pub host_key: String,
-    #[serde(default)]
     pub names: ProxyNames,
     pub private_key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passphrase: Option<String>,
     /// The person's kept server this exit goes to (ADR 0034): the machine's
     /// server link reaches it the way the server is kept (directly, Tor, a
     /// proxy, WireGuard, another server). Only a name: how to reach it is
     /// never part of the exit, nor of anything stored or imported.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<ServerId>,
+    /// A single independently authenticated bastion, exclusive with a saved server.
+    pub jump: Option<Box<SshJumpHost>>,
 }
 
 /// Public SSH proxy exit metadata safe to store in `profile.json`, CLI, UI, and MCP output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "RawPublicSshExit")]
 pub struct PublicSshExit {
     pub host: String,
-    #[serde(default = "default_ssh_port")]
     pub port: u16,
     pub user: String,
     pub host_key: String,
-    #[serde(default)]
     pub names: ProxyNames,
-    #[serde(default)]
     pub has_passphrase: bool,
     /// The person's kept server this exit goes to (see [`SshExit::server`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<ServerId>,
+    /// A single independently authenticated bastion, exclusive with a saved server.
+    pub jump: Option<Box<PublicSshJumpHost>>,
 }
 
 #[derive(Deserialize)]
 struct RawSshExit {
-    host: String,
+    host: wire::Host<SshJumpHost>,
     #[serde(default = "default_ssh_port")]
     port: u16,
     user: String,
@@ -113,7 +118,7 @@ struct RawSshExit {
 
 #[derive(Deserialize)]
 struct RawPublicSshExit {
-    host: String,
+    host: wire::Host<PublicSshJumpHost>,
     #[serde(default = "default_ssh_port")]
     port: u16,
     user: String,
@@ -130,8 +135,9 @@ impl TryFrom<RawSshExit> for SshExit {
     type Error = SshExitError;
 
     fn try_from(raw: RawSshExit) -> Result<Self, Self::Error> {
+        let (host, jump) = raw.host.parts();
         let mut exit = Self::new(
-            &raw.host,
+            &host,
             raw.port,
             &raw.user,
             &raw.host_key,
@@ -140,6 +146,8 @@ impl TryFrom<RawSshExit> for SshExit {
             raw.passphrase,
         )?;
         exit.server = raw.server;
+        exit.jump = jump;
+        exit.validate()?;
         Ok(exit)
     }
 }
@@ -148,19 +156,24 @@ impl TryFrom<RawPublicSshExit> for PublicSshExit {
     type Error = SshExitError;
 
     fn try_from(raw: RawPublicSshExit) -> Result<Self, Self::Error> {
-        validate_ssh_host(&raw.host)?;
+        let (host, jump) = raw.host.parts();
+        validate_ssh_host(&host)?;
         validate_ssh_port(raw.port)?;
         validate_ssh_user(&raw.user)?;
         let (canonical_key, _) = validate_ssh_host_key(&raw.host_key)?;
-        Ok(Self {
-            host: raw.host.to_ascii_lowercase(),
+        let jump = jump.map(|j| j.canonicalize().map(Box::new)).transpose()?;
+        let exit = Self {
+            host: canonicalize_ssh_host(&host),
             port: raw.port,
             user: raw.user,
             host_key: canonical_key,
             names: raw.names,
             has_passphrase: raw.has_passphrase,
             server: raw.server,
-        })
+            jump,
+        };
+        exit.validate()?;
+        Ok(exit)
     }
 }
 
@@ -184,6 +197,7 @@ impl fmt::Debug for SshExit {
             .field("names", &self.names)
             .field("private_key", &"***")
             .field("passphrase", &self.passphrase.as_ref().map(|_| "***"))
+            .field("jump", &self.jump)
             .field("server", &self.server)
             .finish()
     }
@@ -202,6 +216,19 @@ impl fmt::Display for PublicSshExit {
 }
 
 impl SshExit {
+    pub(crate) fn metadata(&self) -> PublicSshExit {
+        PublicSshExit {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            host_key: self.host_key.clone(),
+            names: self.names,
+            has_passphrase: self.passphrase.as_ref().is_some_and(|p| !p.is_empty()),
+            jump: self.jump.as_ref().map(|j| Box::new(j.metadata())),
+            server: self.server.clone(),
+        }
+    }
+
     /// Constructs and validates an [`SshExit`], lowercasing `host`, canonicalizing
     /// `host_key` to `<key-type> <base64>`, and normalizing an empty passphrase to `None`.
     pub fn new(
@@ -218,7 +245,7 @@ impl SshExit {
             Ok(canonical_key) => {
                 let normalized_pass = passphrase.take().filter(|p| !p.is_empty());
                 Ok(Self {
-                    host: host.to_ascii_lowercase(),
+                    host: canonicalize_ssh_host(host),
                     port,
                     user: user.to_owned(),
                     host_key: canonical_key,
@@ -226,6 +253,7 @@ impl SshExit {
                     private_key,
                     passphrase: normalized_pass,
                     server: None,
+                    jump: None,
                 })
             }
             Err(err) => {
@@ -254,6 +282,12 @@ impl SshExit {
 
     /// Re-validates every field of this SSH exit.
     pub fn validate(&self) -> Result<(), SshExitError> {
+        if let Some(jump) = &self.jump {
+            if self.server.is_some() {
+                return Err(SshExitError::InvalidJump);
+            }
+            jump.validate()?;
+        }
         let _ = validate_all_fields(
             &self.host,
             self.port,
@@ -285,13 +319,19 @@ impl SshExit {
 
     /// Whether the SSH host resolves to this machine or a private network.
     pub fn is_local(&self) -> bool {
-        is_local_host(&self.host)
+        is_local_host(self.jump.as_ref().map_or(&self.host, |j| &j.host))
     }
 }
 
 impl PublicSshExit {
     /// Re-validates every public field of this SSH exit.
     pub fn validate(&self) -> Result<(), SshExitError> {
+        if let Some(jump) = &self.jump {
+            if self.server.is_some() {
+                return Err(SshExitError::InvalidJump);
+            }
+            jump.validate()?;
+        }
         validate_ssh_host(&self.host)?;
         validate_ssh_port(self.port)?;
         validate_ssh_user(&self.user)?;
@@ -319,7 +359,7 @@ impl PublicSshExit {
 
     /// Whether the SSH host is this machine or a private network.
     pub fn is_local(&self) -> bool {
-        is_local_host(&self.host)
+        is_local_host(self.jump.as_ref().map_or(&self.host, |j| &j.host))
     }
 }
 

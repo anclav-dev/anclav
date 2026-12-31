@@ -11,6 +11,14 @@ fn nothing_that_reaches_ssh_can_read_as_an_option() {
     for good in ["example.com", "10.0.0.1", "fe80::1", "my-box"] {
         assert!(ServerHost::try_from(good).is_ok(), "{good}");
     }
+    assert_eq!(
+        ServerHost::try_from("2001:0db8::1").unwrap().as_str(),
+        "2001:db8::1"
+    );
+    assert_eq!(
+        ServerHost::try_from("::ffff:198.51.100.10").unwrap().as_str(),
+        "198.51.100.10"
+    );
     for bad in ["-root", "Root", "", "a b", &"a".repeat(33)] {
         assert_eq!(ServerUser::try_from(bad), Err(ServerError::User), "{bad}");
     }

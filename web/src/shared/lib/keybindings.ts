@@ -1,7 +1,7 @@
-/* The app's keyboard shortcuts (veil's `lib/keybindings.ts`): what can be
-   pressed, what is bound by default and what the person rebound.
+/* The app's keyboard shortcuts: what can be pressed, what is bound by default
+   and what the person rebound.
 
-   A shortcut is written as in T3: «mod+shift+k», where `mod` is ⌘ on Mac
+   A shortcut is written as «mod+shift+k», where `mod` is ⌘ on Mac
    and Ctrl elsewhere. Rebindings are remembered in this browser
    (by the core); «Reset» — back to the default. A shortcut works in the
    whole window (`global`) or on a profile's page, for that profile
@@ -241,8 +241,7 @@ function fixedHas(fixed: string, value: string): boolean {
 }
 
 /** A shortcut that macOS or the app window itself may not hand to the
- *  app: ⌘Q, ⌘W, ⌘H, ⌘M, ⌘Tab. It can be recorded, but we warn. (veil also
- *  warned on ⌘T and ⌘N, which its window menu took; ours has no such items.) */
+ *  app: ⌘Q, ⌘W, ⌘H, ⌘M, ⌘Tab. It can be recorded, but we warn. */
 export function reservedBySystem(value: string): boolean {
   const s = parseShortcut(value)
   if (!s || !(s.mod || s.meta)) return false

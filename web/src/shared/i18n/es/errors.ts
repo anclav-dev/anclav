@@ -97,8 +97,6 @@ export const esErrors: Record<string, string> = {
   'https:// proxies are not supported: use http:// or socks5://.':
     'Los proxies https:// no son compatibles: usa http:// o socks5://.',
   'The line has no port: add it as host:port.': 'La línea no tiene puerto: añádelo como host:puerto.',
-  'A % in the user or password needs two hex digits after it; a % itself is %25.':
-    'Un % en el usuario o la contraseña requiere dos dígitos hexadecimales detrás; un % literal se escribe %25.',
   'The line is not like host:port, user:pass@host:port or host:port:user:pass.':
     'La línea no coincide con host:puerto, usuario:contraseña@host:puerto ni host:puerto:usuario:contraseña.',
   'The password was given twice.': 'La contraseña se especificó dos veces.',

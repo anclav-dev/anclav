@@ -323,16 +323,16 @@ export const zhOverview: Record<string, string> = {
   "What's new in {version}": '{version} 更新亮点',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     '你的所有配置与环境均已保留，以下是本次更新的主要变化：',
-  '1-click local VPN & proxy detection': '一键检测本地 VPN 与代理',
-  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
-    '在配置网络设置与全局设置中直接扫描正在运行的本地 SOCKS5 与 HTTP VPN 端口。',
-  'Control SSH auto-start': '控制 SSH 自动唤醒虚拟机',
-  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
-    '防止编辑器重连时自动唤醒已关闭的本地虚拟机，并在日志中清晰区分唤醒来源。',
-  'Faster, safer project sync': '更快更安全的项目同步',
-  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
-    '每批仅扫描发生变更的子目录，并在访客读取失败或重名冲突时保护本地文件不被误删。',
-  'Linux AppImage & 3-OS polish': '自包含 Linux AppImage 与三端打磨',
-  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
-    '开箱即用的离线 Linux AppImage、更清晰的代理与服务器分页，以及更顺畅的 Windows WSL2 SSH 同步。',
+  'Stronger profile isolation (v14 image)': '更强的配置隔离（v14 镜像）',
+  'Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.':
+    '按配置分配独立私有子网、不可关联的磁盘序列号、隐藏 /proc、加固 SSH 会话以及中性硬件标识。',
+  'SSH Jump Host exits': 'SSH 跳板机（Jump Host）出口',
+  'Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.':
+    '通过固定主机密钥的跳板机转发 SSH 代理出口，两跳独立校验主机密钥并全部存入加密保险库。',
+  'Cross-OS & 256 GiB profile bundles': '跨系统迁移与 256 GiB 稀疏打包',
+  'Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.':
+    '支持在 macOS、Linux 与 Windows 间迁移用户数据，或导出最高 256 GiB 的稀疏磁盘并提供更安全的快照恢复。',
+  'Faster sync & safer recovery': '更快的同步与更安全的恢复',
+  'Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.':
+    '更快的敏感标记扫描、快照恢复后保护宿主机项目文件，以及更干净的 Direct VPS 运行环境。',
 }

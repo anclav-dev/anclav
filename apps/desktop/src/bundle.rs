@@ -10,18 +10,24 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::AppHandle;
 use anclav_domain::{
-    BundleError, BundleExportOptions, BundleImportOptions, BundleManifest, EventKind, MachineEvent,
+    BundleDiskMode, BundleExportOptions, BundleImportOptions, EventKind, MachineEvent,
 };
 use rand::{Rng, rng};
-use serde::Serialize;
-use crate::AppHandle;
 use zeroize::Zeroizing;
+
+#[path = "bundle_views.rs"]
+mod bundle_views;
+pub(crate) use bundle_views::command_error;
+pub use bundle_views::{
+    BundleExportInfoView, BundleExportResultView, BundleManifestView, BundlePathChoice,
+};
 
 use crate::dialogs;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
-use crate::views::{self, ProfileSummary, ResourcesView};
+use crate::views::{self, ProfileSummary};
 
 const PATHS_KEPT: usize = 8;
 const BUNDLE_EXTENSION: &str = "anclav";
@@ -80,104 +86,6 @@ impl BundlePaths {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundlePathChoice {
-    pub token: String,
-    pub file_name: String,
-}
-
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "serialized UI export capability flags"
-)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundleExportInfoView {
-    pub is_local: bool,
-    pub encrypted: bool,
-    pub disk_exists: bool,
-    pub disk_allocated_bytes: u64,
-    pub disk_logical_bytes: u64,
-    pub has_secrets: bool,
-    pub suggested_file_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundleManifestView {
-    pub format_version: u16,
-    pub exported_at_unix: u64,
-    pub app_version: String,
-    pub profile_name: String,
-    pub resources: ResourcesView,
-    pub exit_kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exit_endpoint: Option<String>,
-    pub modules: Vec<String>,
-    pub includes_secrets: bool,
-    pub secret_count: usize,
-    pub includes_disk: bool,
-    pub disk_logical_bytes: u64,
-    pub disk_allocated_bytes: u64,
-}
-
-impl From<BundleManifest> for BundleManifestView {
-    fn from(m: BundleManifest) -> Self {
-        Self {
-            format_version: m.format_version,
-            exported_at_unix: m.exported_at_unix,
-            app_version: m.app_version,
-            profile_name: m.profile_name,
-            resources: m.resources.into(),
-            exit_kind: m.exit_kind,
-            exit_endpoint: m.exit_endpoint,
-            modules: m.modules,
-            includes_secrets: m.includes_secrets,
-            secret_count: m.secret_count,
-            includes_disk: m.includes_disk,
-            disk_logical_bytes: m.disk_logical_bytes,
-            disk_allocated_bytes: m.disk_allocated_bytes,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BundleExportResultView {
-    pub manifest: BundleManifestView,
-    pub output_bytes: u64,
-    pub file_name: String,
-    pub reveal_token: String,
-}
-
-/// Maps a [`BundleError`] to a structured [`CommandError`] for the UI.
-pub(crate) fn command_error(err: &BundleError) -> CommandError {
-    match err {
-        BundleError::PassphraseTooShort { min } => CommandError::new(Code::Bundle)
-            .with("why", "passphraseTooShort")
-            .with("min", min),
-        BundleError::PassphraseTooLong { max } => CommandError::new(Code::Bundle)
-            .with("why", "passphraseTooLong")
-            .with("max", max),
-        BundleError::InvalidFormat => CommandError::new(Code::Bundle).with("why", "invalidFormat"),
-        BundleError::UnsupportedVersion(v) => CommandError::new(Code::Bundle)
-            .with("why", "unsupportedVersion")
-            .with("version", v),
-        BundleError::InvalidPassphraseOrCorrupt => {
-            CommandError::new(Code::Bundle).with("why", "invalidPassphraseOrCorrupt")
-        }
-        BundleError::TooLarge => CommandError::new(Code::Bundle).with("why", "tooLarge"),
-        BundleError::SymlinkRefused => CommandError::new(Code::Bundle).with("why", "symlinkRefused"),
-        BundleError::ServerDiskUnsupported => {
-            CommandError::new(Code::Bundle).with("why", "serverDiskUnsupported")
-        }
-        BundleError::EncryptedDiskUnsupported => {
-            CommandError::new(Code::Bundle).with("why", "encryptedDiskUnsupported")
-        }
-    }
-}
-
 fn choose_again() -> CommandError {
     CommandError::new(Code::Bundle).with("why", "chooseFileAgain")
 }
@@ -220,6 +128,10 @@ pub async fn profile_bundle_info(app: AppHandle, id: String) -> CommandResult<Bu
             disk_exists: info.disk_exists,
             disk_allocated_bytes: info.disk_allocated_bytes,
             disk_logical_bytes: info.disk_logical_bytes,
+            max_disk_bytes: anclav_domain::BUNDLE_MAX_DISK_BYTES,
+            disk_arch: info.disk_arch,
+            user_data_available: info.user_data_available,
+            browser_running: info.browser_running,
             has_secrets: info.has_secrets,
             suggested_file_name: format!("{}.{BUNDLE_EXTENSION}", pid.as_str()),
         })
@@ -260,6 +172,7 @@ pub async fn choose_import_bundle_path(app: AppHandle) -> CommandResult<Option<B
     .await
 }
 
+#[expect(clippy::too_many_arguments, reason = "Tauri IPC command parameters")]
 #[tauri::command]
 pub async fn export_profile_bundle(
     app: AppHandle,
@@ -268,29 +181,45 @@ pub async fn export_profile_bundle(
     passphrase: String,
     include_secrets: bool,
     include_disk: bool,
+    legacy_format: Option<bool>,
+    disk_mode: Option<String>,
 ) -> CommandResult<BundleExportResultView> {
     let passphrase = Zeroizing::new(passphrase);
     off_main::run(app, move |app, shared| {
         let pid = views::profile_id(&id)?;
+        let mode = bundle_views::parse_disk_mode(disk_mode.as_deref(), include_disk)?;
         let out_path =
             BundlePaths::peek(&shared.bundle_paths.export_dests, &path_token).ok_or_else(choose_again)?;
-        if include_secrets {
+        let remote_profile = shared
+            .core
+            .profile_service()
+            .get(&pid)
+            .ok()
+            .filter(|p| !p.location.is_local());
+        if include_secrets || (mode == BundleDiskMode::UserData && remote_profile.is_some()) {
             shared.core.prepare_secrets();
+            if let Some(ref p) = remote_profile {
+                let _ = shared.core.runtime.status_for(p);
+            }
         }
-        let report = shared.core.bundles().export(
+        let guest_data = shared.core.ssh_user_data();
+        let report = shared.core.bundles().export_with_guest_data(
             &pid,
             &out_path,
             passphrase.as_str(),
             BundleExportOptions {
                 include_secrets,
-                include_disk,
+                disk_mode: mode,
+                legacy_format: legacy_format.unwrap_or_default(),
             },
             env!("CARGO_PKG_VERSION"),
+            Some(&guest_data),
         )?;
         let _ = BundlePaths::take(&shared.bundle_paths.export_dests, &path_token);
         let event = MachineEvent::new(EventKind::ProfileExported)
             .fact("secrets", yes_no(report.manifest.includes_secrets))
-            .fact("disk", yes_no(report.manifest.includes_disk));
+            .fact("disk", yes_no(report.manifest.includes_disk))
+            .fact("user_data", yes_no(report.manifest.includes_user_data));
         crate::events::record(app, &shared.core, &pid, event);
         let file_name = file_name_of(&out_path);
         let reveal_token = BundlePaths::remember(&shared.bundle_paths.reveal_targets, out_path);
@@ -336,6 +265,7 @@ pub async fn import_profile_bundle(
     path_token: String,
     passphrase: String,
     name: Option<String>,
+    approved_disk_bytes: Option<u64>,
 ) -> CommandResult<ProfileSummary> {
     let passphrase = Zeroizing::new(passphrase);
     off_main::run(app, move |app, shared| {
@@ -348,12 +278,14 @@ pub async fn import_profile_bundle(
             passphrase.as_str(),
             &BundleImportOptions {
                 name_override: clean_name,
+                approved_disk_bytes,
             },
         )?;
         let _ = BundlePaths::take(&shared.bundle_paths.import_sources, &path_token);
         let event = MachineEvent::new(EventKind::ProfileImported)
             .fact("secrets", yes_no(manifest.includes_secrets))
-            .fact("disk", yes_no(manifest.includes_disk));
+            .fact("disk", yes_no(manifest.includes_disk))
+            .fact("user_data", yes_no(manifest.includes_user_data));
         crate::events::record(app, &shared.core, &profile.id, event);
         crate::profiles::changed(app, shared, &profile.id);
         let summary = crate::profiles::detail(shared, &profile)?.summary;

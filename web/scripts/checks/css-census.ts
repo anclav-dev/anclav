@@ -1,4 +1,4 @@
-/* A census of the built CSS, as a ratchet (carried over from veil): how many
+/* A census of the built CSS, as a ratchet: how many
    different colours, colour opacities and font sizes the stylesheet holds.
    Every arbitrary value in the markup (`text-[13px]`, `bg-black/[0.035]`)
    becomes one more value here, so these numbers only go down.

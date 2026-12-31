@@ -277,13 +277,8 @@ fn default_entry_secrets_live_in_local_vault_migrate_rekey_and_move() {
     let scope = "abcd1234abcd1234";
     let new_scope = "5678ef005678ef00";
     let default_key = VaultId::default_entry();
-    let entry_secret = ProfileSecrets {
-        entry: anclav_domain::ExitSecrets {
-            proxy_password: Some("entry-hop-pw".into()),
-            ..anclav_domain::ExitSecrets::default()
-        },
-        ..ProfileSecrets::default()
-    };
+    let mut entry_secret = ProfileSecrets::default();
+    entry_secret.entry.proxy_password = Some("entry-hop-pw".into());
     legacy.profiles.lock().unwrap().insert(
         (KEYCHAIN_SERVICE, format!("{scope}.{default_key}")),
         entry_secret.clone(),

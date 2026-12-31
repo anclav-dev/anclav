@@ -392,5 +392,7 @@ export const ja: Record<string, string> = {
   'Checks': 'チェック',
   'Copied password · clears in 30s': 'パスワードをコピーしました · 30秒後に消去',
   '{n} files left': '残り {n} 件のファイル',
+  'The jump host configuration is not valid.': '踏み台サーバーの設定が正しくありません。',
+  'Choose a server first to configure the SSH Proxy exit.': 'SSH プロキシ出口を設定するには、先にサーバーを選択してください。',
   ...jaWinEngine,
 }

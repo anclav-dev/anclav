@@ -217,6 +217,21 @@ fn direct_mcp_wiring_preserves_user_configs_skips_uninstalled_and_cleans_up() {
 }
 
 #[test]
+fn direct_mcp_wiring_detects_legacy_harness_directory() {
+    let tmp = TempDir::new().unwrap();
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join(anclav_domain::LEGACY_DIRECT_HARNESS_DIR).join("codex")).unwrap();
+
+    sync_direct_mcp_wiring_in(&home, true, &[]).unwrap();
+
+    let codex = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+    assert!(codex.contains(SERVER_NAME), "{codex}");
+    assert!(!home.join(".claude.json").exists());
+    assert!(!home.join(".config/opencode/opencode.json").exists());
+    assert!(!home.join(".kimi-code/config.toml").exists());
+}
+
+#[test]
 fn direct_mcp_emits_tools_list_changed_when_computer_tools_file_updates() {
     let tmp = TempDir::new().unwrap();
     let run = tmp.path().join("run");

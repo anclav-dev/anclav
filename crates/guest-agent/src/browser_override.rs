@@ -1,4 +1,4 @@
-//! Optional read-only browser override disk (`VOLUME_ID = "CAMOUFOX"`):
+//! Optional read-only browser override disk (`VOLUME_ID = "MEDIA1"`, legacy `"CAMOUFOX"`):
 //! probes attached ISO 9660 disks deterministically by Primary Volume Descriptor
 //! Volume ID, extracts `CAMOUFOX.ZIP` safely into `/var/cache/browser/<sha256>`
 //! once, prunes stale cache dirs, and hands the ready directory to the browser
@@ -33,7 +33,7 @@ mod zip;
 pub use zip::extract_override_zip;
 
 #[cfg(target_os = "linux")]
-use crate::browser_plan::{ISO_DISKS, OVERRIDE_CACHE_DIR, OVERRIDE_MOUNT_DIR, OVERRIDE_VOLUME_ID};
+use crate::browser_plan::{ISO_DISKS, OVERRIDE_CACHE_DIR, OVERRIDE_MOUNT_DIR, is_override_volume_id};
 use crate::browser_plan::{ISO_PVD_AT, ISO_PVD_HEADER, ISO_VOL_ID_LEN, ISO_VOL_ID_OFFSET};
 #[cfg(target_os = "linux")]
 use crate::system::cmd_by;
@@ -82,7 +82,7 @@ impl Drop for UmountGuard {
 pub fn prepare_override(deadline: &Deadline) -> Result<Option<PathBuf>> {
     let Some(disk) = ISO_DISKS
         .into_iter()
-        .find(|d| probe_iso_volume_id(Path::new(d)).as_deref() == Some(OVERRIDE_VOLUME_ID))
+        .find(|d| probe_iso_volume_id(Path::new(d)).as_deref().is_some_and(is_override_volume_id))
     else {
         return Ok(None);
     };

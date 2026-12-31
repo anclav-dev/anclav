@@ -1,7 +1,7 @@
 /* Line, gutter, word-level highlight, hunk divider, and diffstat renderers for
-   `DiffView` (Veil / `@pierre/diffs` aesthetic: 3px left bars, dual tabular
-   gutters, word-alt inline highlights, simple hunk separators, full
-   `<VisibleText />` rendering for hidden Unicode safety). */
+   `DiffView` (3px left bars, dual tabular gutters, word-alt inline highlights,
+   simple hunk separators, full `<VisibleText />` rendering for hidden Unicode
+   safety). */
 import { ChevronsUpDownIcon } from 'lucide-react'
 import { Fragment, memo } from 'react'
 
@@ -52,7 +52,7 @@ function rowColors(kind: DiffLine['kind']) {
   }
 }
 
-/** 5-slot GitHub / Veil-style proportional diffstat meter beside `+N −M`. */
+/** 5-slot GitHub-style proportional diffstat meter beside `+N −M`. */
 export function DiffStatMeter({ added, removed }: { added: number; removed: number }) {
   const blocks = diffStatBlocks(added, removed, 5)
   return (
@@ -72,7 +72,7 @@ export function DiffStatMeter({ added, removed }: { added: number; removed: numb
   )
 }
 
-/** Quiet Veil-style hunk separator (`hunkSeparators: 'simple'`). */
+/** Quiet hunk separator (`@@ -a,b +c,d @@`). */
 export function DiffHunkDivider({ hunk, first }: { hunk: DiffHunk; first: boolean }) {
   const oldEnd = hunk.oldCount > 0 ? hunk.oldStart + hunk.oldCount - 1 : hunk.oldStart
   const newEnd = hunk.newCount > 0 ? hunk.newStart + hunk.newCount - 1 : hunk.newStart

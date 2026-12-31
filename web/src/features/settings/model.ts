@@ -1,4 +1,4 @@
-/* «Settings» sections (veil's `lib/settingsNav.ts`, our sections): one table
+/* «Settings» sections: one table
    from which the side navigation, the breadcrumb and the address
    (`#settings/<section>`) are drawn, and the section search looks by the
    section's name and words. Clean single-word sections in 2 groups, each with

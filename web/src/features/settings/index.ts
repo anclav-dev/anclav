@@ -1,4 +1,4 @@
-/* Settings: the app's own preferences in veil's settings frame. */
+/* Settings: the app's own preferences and settings frame. */
 import { lazy } from 'react'
 
 export const SettingsPage = lazy(() => import('./components/SettingsPage').then(m => ({ default: m.SettingsPage })))

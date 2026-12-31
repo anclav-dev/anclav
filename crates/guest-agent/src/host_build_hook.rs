@@ -9,9 +9,9 @@
 //! - `/run/guest-agent/computer-tools.json` (`0o644`) holds the sorted enabled list
 //!   for the guest stdio MCP server (`host-tools-mcp`) to read live on every call.
 //!
-//! When no computer tools are enabled, `/etc/profile.d/host-tools.sh` and
-//! `/var/lib/host-tools/bin` are removed and `/run/guest-agent/computer-tools.json`
-//! holds `[]`.
+//! When no computer tools are enabled, `/etc/profile.d/host-tools.sh`,
+//! `/var/lib/host-tools/bin`, `/run/guest-agent/computer-tools.json`, and
+//! agent-owned `/usr/local/bin/{host-build,host-tools-mcp}` symlinks are removed.
 
 #![cfg_attr(
     not(target_os = "linux"),
@@ -21,9 +21,14 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::rules::{
+    AGENT_NAME, AtOpener, HOST_BUILD_CLI, SYSTEM_LAYER_DIR, TOOLS_MCP_CLI, is_agent_link,
+    replace_opener,
+};
 
 /// Monotonic suffix so concurrent atomic temp files beside the same target never collide.
 static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -38,10 +43,14 @@ const TOOLS_STATE_FILE: &str = "run/guest-agent/computer-tools.json";
 const FORWARDER: &str = "/usr/local/bin/host-build";
 /// Mode for directories and executable launchers (root-owned, world-readable/runnable).
 const EXEC_MODE: u32 = 0o755;
+/// Mode for `/run/guest-agent` (traverse-only for unprivileged users).
+const TRAVERSE_MODE: u32 = 0o711;
 /// Mode for profile script and live state JSON (root-owned, world-readable).
 const FILE_MODE: u32 = 0o644;
 /// Upper bound when reading `/run/guest-agent/computer-tools.json`.
 const TOOLS_STATE_MAX_BYTES: u64 = 64 * 1024;
+/// CLI symlinks synced only while one or more computer tools are enabled.
+const CLI_LINKS: [&str; 2] = [HOST_BUILD_CLI, TOOLS_MCP_CLI];
 
 /// Absolute path to the launchers directory inside the guest.
 pub fn launchers_dir() -> PathBuf {
@@ -76,27 +85,54 @@ pub fn validated_tools(tools: &[String]) -> Vec<String> {
 }
 
 /// Atomically syncs enabled computer tool launchers, `/etc/profile.d/host-tools.sh`,
-/// and `/run/guest-agent/computer-tools.json` under `root`.
+/// `/run/guest-agent/computer-tools.json`, and `/usr/local/bin/{host-build,host-tools-mcp}`
+/// under `root`. When no tools are enabled, all of those artifacts are removed.
 ///
 /// Returns the deduplicated, sorted list of valid enabled program names.
 pub fn sync_tools_in(root: &Path, tools: &[String]) -> io::Result<Vec<String>> {
     let valid = validated_tools(tools);
     let state_path = root.join(TOOLS_STATE_FILE);
+    let hook = root.join(HOOK_FILE);
+    let dir = root.join(LAUNCHERS_DIR);
+    if valid.is_empty() {
+        remove_if_present(&state_path)?;
+        remove_if_present(&hook)?;
+        remove_dir_if_present(&dir)?;
+        for link in CLI_LINKS {
+            let path = root.join(link.trim_start_matches('/'));
+            if is_agent_link(&at_path(&path)) {
+                remove_if_present(&path)?;
+            }
+        }
+        return Ok(valid);
+    }
+
+    let exe = default_agent_exe();
+    for link in CLI_LINKS {
+        let path = root.join(link.trim_start_matches('/'));
+        if !replace_opener(&at_path(&path), &exe) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let seq = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("guest-agent.tmp.{seq}"));
+        remove_if_present(&tmp)?;
+        symlink(&exe, &tmp)?;
+        if let Err(err) = fs::rename(&tmp, &path) {
+            let _ = remove_if_present(&tmp);
+            return Err(err);
+        }
+    }
+
     if let Some(parent) = state_path.parent() {
         fs::create_dir_all(parent)?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(EXEC_MODE))?;
+        fs::set_permissions(parent, fs::Permissions::from_mode(TRAVERSE_MODE))?;
     }
     let mut state_bytes = serde_json::to_vec(&valid).map_err(io::Error::other)?;
     state_bytes.push(b'\n');
     write_if_changed(&state_path, &state_bytes, FILE_MODE)?;
-
-    let hook = root.join(HOOK_FILE);
-    let dir = root.join(LAUNCHERS_DIR);
-    if valid.is_empty() {
-        remove_if_present(&hook)?;
-        remove_dir_if_present(&dir)?;
-        return Ok(valid);
-    }
 
     fs::create_dir_all(&dir)?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(EXEC_MODE))?;
@@ -191,6 +227,23 @@ pub(crate) fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
+    }
+}
+
+fn default_agent_exe() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .filter(|p| p.file_name().is_some_and(|name| name == AGENT_NAME))
+        .unwrap_or_else(|| Path::new(SYSTEM_LAYER_DIR).join(AGENT_NAME))
+}
+
+fn at_path(link: &Path) -> AtOpener {
+    match fs::symlink_metadata(link) {
+        Err(e) if e.kind() == ErrorKind::NotFound => AtOpener::Nothing,
+        Ok(meta) if meta.file_type().is_symlink() => {
+            fs::read_link(link).map_or(AtOpener::Other, AtOpener::Link)
+        }
+        _ => AtOpener::Other,
     }
 }
 

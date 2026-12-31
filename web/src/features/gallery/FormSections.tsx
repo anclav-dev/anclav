@@ -1,4 +1,4 @@
-/* The gallery's form controls carried over from veil: text area, checkbox,
+/* The gallery's form controls: text area, checkbox,
    toggles, choice cards, tabs, the in-place rename, slider, search field and
    the settings layout with its rows. */
 import { useState } from 'react'
@@ -121,7 +121,7 @@ export function ChoicesSection() {
   )
 }
 
-/** veil's settings layout: a section title with an icon, rows with their
+/** Settings layout preview: a section title with an icon, rows with their
  *  icons, a footer — the profile page and Settings are built from it. */
 export function SettingsLayoutSection() {
   const [on, setOn] = useState(true)

@@ -27,7 +27,8 @@ pub use fetch::fetch_models;
 const OPENCODE_REL: &str = ".config/opencode/opencode.json";
 const CODEX_REL: &str = ".codex/config.toml";
 const KIMI_REL: &str = ".kimi-code/config.toml";
-const STATE_REL: &str = ".config/anclav/direct-endpoints.json";
+const STATE_REL: &str = ".config/env-bridge/direct-endpoints.json";
+const LEGACY_STATE_REL: &str = ".config/anclav/direct-endpoints.json";
 const OPENCODE_SCHEMA: &str = "https://opencode.ai/config.json";
 const CONFIG_MAX_BYTES: u64 = 256 * 1024;
 const STATE_MAX_BYTES: u64 = 64 * 1024;
@@ -47,6 +48,11 @@ impl ManagedEndpoints {
     fn is_empty(&self) -> bool {
         self.opencode.is_empty() && self.codex.is_empty() && self.kimi.is_empty()
     }
+    fn extend(&mut self, other: Self) {
+        self.opencode.extend(other.opencode);
+        self.codex.extend(other.codex);
+        self.kimi.extend(other.kimi);
+    }
 }
 
 #[derive(Deserialize)]
@@ -58,8 +64,9 @@ enum StoredManaged {
 
 /// Merges `anclav`-managed custom endpoints into `OpenCode`, Codex, and Kimi
 /// configs under `$HOME`, preserving MCP entries and all user-defined keys.
-/// Tracks managed provider names in `$HOME/.config/anclav/direct-endpoints.json`
-/// so removed endpoints are cleanly pruned without disturbing user entries.
+/// Tracks managed provider names in `$HOME/.config/env-bridge/direct-endpoints.json`
+/// (migrating any legacy `$HOME/.config/anclav/direct-endpoints.json`) so removed
+/// endpoints are cleanly pruned without disturbing user entries.
 pub fn sync_direct_endpoints(home: &Path, endpoints: &[Endpoint]) -> Result<()> {
     let configs = harness_configs_with(endpoints, false);
     let desired_oc = desired_opencode_providers(&configs)?;
@@ -67,8 +74,10 @@ pub fn sync_direct_endpoints(home: &Path, endpoints: &[Endpoint]) -> Result<()> 
     let desired_kimi = desired_toml_providers(&configs, KIMI_CONFIG, "providers")?;
 
     let state_path = home.join(STATE_REL);
-    let prev = read_managed_names(&state_path);
+    let legacy_state_path = home.join(LEGACY_STATE_REL);
+    let prev = read_managed_state(&state_path, &legacy_state_path);
     if desired_oc.is_empty() && desired_codex.is_empty() && desired_kimi.is_empty() && prev.is_empty() {
+        cleanup_legacy_state(&legacy_state_path);
         return Ok(());
     }
     let opencode = sync_opencode_providers(&home.join(OPENCODE_REL), desired_oc, &prev.opencode)?;
@@ -88,6 +97,7 @@ pub fn sync_direct_endpoints(home: &Path, endpoints: &[Endpoint]) -> Result<()> 
     )?;
     write_managed_names(
         &state_path,
+        &legacy_state_path,
         &ManagedEndpoints {
             opencode,
             codex,
@@ -265,6 +275,12 @@ fn desired_toml_providers(
     Ok(table.iter().map(|(k, v)| (k.to_owned(), v.clone())).collect())
 }
 
+fn read_managed_state(path: &Path, legacy_path: &Path) -> ManagedEndpoints {
+    let mut managed = read_managed_names(path);
+    managed.extend(read_managed_names(legacy_path));
+    managed
+}
+
 fn read_managed_names(path: &Path) -> ManagedEndpoints {
     let Ok((Some(bytes), _)) = read_regular_no_follow(path, STATE_MAX_BYTES) else {
         return ManagedEndpoints::default();
@@ -279,9 +295,13 @@ fn read_managed_names(path: &Path) -> ManagedEndpoints {
     }
 }
 
-fn write_managed_names(path: &Path, managed: &ManagedEndpoints) -> Result<()> {
+fn write_managed_names(path: &Path, legacy_path: &Path, managed: &ManagedEndpoints) -> Result<()> {
     if managed.is_empty() {
         remove_if_present(path).with_context(|| format!("remove {}", path.display()))?;
+        if let Some(parent) = path.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+        cleanup_legacy_state(legacy_path);
         return Ok(());
     }
     if let Some(parent) = path.parent() {
@@ -289,7 +309,16 @@ fn write_managed_names(path: &Path, managed: &ManagedEndpoints) -> Result<()> {
     }
     let mut bytes = serde_json::to_vec(managed)?;
     bytes.push(b'\n');
-    write_if_changed(path, &bytes, PRIVATE_FILE).with_context(|| format!("write {}", path.display()))
+    write_if_changed(path, &bytes, PRIVATE_FILE).with_context(|| format!("write {}", path.display()))?;
+    cleanup_legacy_state(legacy_path);
+    Ok(())
+}
+
+fn cleanup_legacy_state(legacy_path: &Path) {
+    let _ = remove_if_present(legacy_path);
+    if let Some(parent) = legacy_path.parent() {
+        let _ = fs::remove_dir(parent);
+    }
 }
 
 fn read_regular_no_follow(path: &Path, max_bytes: u64) -> Result<(Option<Vec<u8>>, u32)> {
@@ -330,3 +359,7 @@ fn read_regular_no_follow(path: &Path, max_bytes: u64) -> Result<(Option<Vec<u8>
         }
     }
 }
+
+#[cfg(test)]
+#[path = "direct_endpoints_tests.rs"]
+mod tests;

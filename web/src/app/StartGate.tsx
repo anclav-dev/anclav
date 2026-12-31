@@ -1,6 +1,6 @@
 /* The start screen over the shell until the first data — the profile list —
    has come from the core (`StartScreen`). The shell is drawn under it all the
-   while, so nothing waits once the list is there; when ready, the veil holds
+   while, so nothing waits once the list is there; when ready, the overlay holds
    briefly if the start was ultra-fast and fades out smoothly so the window
    never jumps or flashes. On Windows desktop, blocking WSL2 setup / lock
    states render a centered Carbon card (`WinEngineBlockingScreen`). */

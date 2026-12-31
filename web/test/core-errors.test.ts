@@ -83,6 +83,12 @@ describe('the core\'s failures', () => {
     }
   })
 
+  it('words dedicated sshExit jump validation error in English and Russian', () => {
+    assert.equal(words('sshExit', { why: 'jump' }), 'The jump host configuration is not valid.')
+    setLangForTests('ru', ru)
+    assert.equal(words('sshExit', { why: 'jump' }), 'Настройки промежуточного сервера некорректны.')
+  })
+
   it('falls back to a non-empty message for an unknown CoreError code', () => {
     const err = new CoreError({
       kind: 'failed',

@@ -8,6 +8,7 @@ use std::fmt;
 use std::net::Ipv4Addr;
 
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::disk_key::DiskKey;
 use crate::endpoint::EndpointName;
@@ -86,6 +87,10 @@ pub struct ExitSecrets {
     pub ssh_private_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_passphrase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_jump_private_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_jump_passphrase: Option<String>,
 }
 
 impl fmt::Debug for ExitSecrets {
@@ -99,6 +104,26 @@ impl ExitSecrets {
         *self == Self::default()
     }
 }
+
+impl Zeroize for ExitSecrets {
+    fn zeroize(&mut self) {
+        self.proxy_password.zeroize();
+        self.wg_private_key.zeroize();
+        self.wg_preshared_key.zeroize();
+        self.ssh_private_key.zeroize();
+        self.ssh_passphrase.zeroize();
+        self.ssh_jump_private_key.zeroize();
+        self.ssh_jump_passphrase.zeroize();
+    }
+}
+
+impl Drop for ExitSecrets {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for ExitSecrets {}
 
 /// Everything secret of a profile, kept as one vault item: its exit's secrets (at
 /// the top, as stored before keys existed), its providers' API keys and its own
@@ -197,19 +222,13 @@ impl Exit {
             }
             Self::Tor(cfg) => PublicExit::Tor(cfg.clone()),
             Self::Ssh(s) => {
-                let passphrase = s.passphrase.clone().filter(|p| !p.is_empty());
-                let has_passphrase = passphrase.is_some();
                 secrets.ssh_private_key = Some(s.private_key.clone());
-                secrets.ssh_passphrase = passphrase;
-                PublicExit::Ssh(Box::new(PublicSshExit {
-                    host: s.host.clone(),
-                    port: s.port,
-                    user: s.user.clone(),
-                    host_key: s.host_key.clone(),
-                    names: s.names,
-                    has_passphrase,
-                    server: s.server.clone(),
-                }))
+                secrets.ssh_passphrase = s.passphrase.clone().filter(|p| !p.is_empty());
+                if let Some(jump) = &s.jump {
+                    secrets.ssh_jump_private_key = Some(jump.private_key.clone());
+                    secrets.ssh_jump_passphrase = jump.passphrase.as_ref().filter(|p| !p.is_empty()).cloned();
+                }
+                PublicExit::Ssh(Box::new(s.metadata()))
             }
         };
         (public, secrets)
@@ -253,18 +272,19 @@ impl PublicExit {
     }
 
     /// The whole exit again; an error names a missing secret, never its value.
-    pub fn join(self, secrets: ExitSecrets) -> Result<Exit, ExitError> {
+    pub fn join(self, mut secrets: ExitSecrets) -> Result<Exit, ExitError> {
         Ok(match self {
             Self::None => Exit::None,
             Self::System => Exit::System,
-            Self::Http(p) => Exit::Http(join_proxy(p, secrets.proxy_password)?),
-            Self::Socks5(p) => Exit::Socks5(join_proxy(p, secrets.proxy_password)?),
+            Self::Http(p) => Exit::Http(join_proxy(p, secrets.proxy_password.take())?),
+            Self::Socks5(p) => Exit::Socks5(join_proxy(p, secrets.proxy_password.take())?),
             Self::WireGuard(w) => {
                 let w = *w;
                 let private_key = secrets
                     .wg_private_key
+                    .take()
                     .ok_or(ExitError::SecretMissing("the tunnel's private key"))?;
-                let preshared_key = match (w.preshared, secrets.wg_preshared_key) {
+                let preshared_key = match (w.preshared, secrets.wg_preshared_key.take()) {
                     (false, _) => None,
                     (true, Some(k)) => Some(k),
                     (true, None) => return Err(ExitError::SecretMissing("the tunnel's preshared key")),
@@ -290,22 +310,37 @@ impl PublicExit {
                 let s = *s;
                 let private_key = secrets
                     .ssh_private_key
+                    .take()
                     .ok_or(ExitError::SecretMissing("the SSH exit's private key"))?;
-                let passphrase = match (s.has_passphrase, secrets.ssh_passphrase) {
+                let passphrase = match (s.has_passphrase, secrets.ssh_passphrase.take()) {
                     (false, _) => None,
                     (true, Some(p)) if !p.is_empty() => Some(p),
                     (true, _) => return Err(ExitError::SecretMissing("the SSH exit's passphrase")),
                 };
-                let ssh = SshExit::new(
-                    &s.host,
-                    s.port,
-                    &s.user,
-                    &s.host_key,
-                    s.names,
-                    private_key,
-                    passphrase,
+                s.validate()?;
+                let mut ssh = SshExit::new(
+                    &s.host, s.port, &s.user, &s.host_key, s.names, private_key, passphrase,
                 )?
                 .at_server(s.server);
+                if let Some(jump) = s.jump {
+                    let key = secrets
+                        .ssh_jump_private_key
+                        .take()
+                        .ok_or(ExitError::SecretMissing("the SSH jump host's private key"))?;
+                    let pass = if jump.has_passphrase {
+                        let p = secrets
+                            .ssh_jump_passphrase
+                            .take()
+                            .filter(|p| !p.is_empty())
+                            .ok_or(ExitError::SecretMissing("the SSH jump host's passphrase"))?;
+                        Some(p)
+                    } else {
+                        None
+                    };
+                    ssh.jump = Some(Box::new(crate::SshJumpHost::new(
+                        &jump.host, jump.port, &jump.user, &jump.host_key, key, pass,
+                    )?));
+                }
                 Exit::Ssh(Box::new(ssh))
             }
         })

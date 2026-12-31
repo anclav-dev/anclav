@@ -121,19 +121,19 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
 }
 
 describe('Hub Stage 1: Carbon palette tokens', () => {
-  it('sets matte Carbon dark tokens and WCAG AA brand orange in t3.css and color-math.ts', () => {
-    const t3 = readFileSync(new URL('../src/styles/t3.css', import.meta.url), 'utf8')
-    assert.match(t3, /--background:\s*#141414;/)
-    assert.match(t3, /--app-chrome-background:\s*#141414;/)
-    assert.match(t3, /--sidebar:\s*#080808;/)
-    assert.match(t3, /--card:\s*#080808;/)
-    assert.match(t3, /--popover:\s*#171717;/)
-    assert.match(t3, /--popup:\s*#1b1b1b;/)
-    assert.match(t3, /--field:\s*#1e1e1e;/)
-    assert.match(t3, /--accent:\s*#262626;/)
-    assert.match(t3, /--border:\s*#262626;/)
-    assert.match(t3, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
-    assert.match(t3, /--brand-accent-foreground:\s*#ffffff;/)
+  it('sets matte Carbon dark tokens and WCAG AA brand orange in theme.css and color-math.ts', () => {
+    const theme = readFileSync(new URL('../src/styles/theme.css', import.meta.url), 'utf8')
+    assert.match(theme, /--background:\s*#141414;/)
+    assert.match(theme, /--app-chrome-background:\s*#141414;/)
+    assert.match(theme, /--sidebar:\s*#080808;/)
+    assert.match(theme, /--card:\s*#080808;/)
+    assert.match(theme, /--popover:\s*#171717;/)
+    assert.match(theme, /--popup:\s*#1b1b1b;/)
+    assert.match(theme, /--field:\s*#1e1e1e;/)
+    assert.match(theme, /--accent:\s*#262626;/)
+    assert.match(theme, /--border:\s*#262626;/)
+    assert.match(theme, /--brand-accent:\s*oklch\(0\.57 0\.175 45\);/)
+    assert.match(theme, /--brand-accent-foreground:\s*#ffffff;/)
 
     assert.equal(DEFAULT_BACKGROUND, '#141414')
     assert.equal(DEFAULT_SURFACE, '#080808')
@@ -179,7 +179,7 @@ describe('Hub Stage 1: Persistent profile sidebar & monochrome folders', () => {
       list: h(ProfilesSection, { selectedId: 'p-1', onSelect: noop }),
     }))
 
-    // 44 px traffic-light header (T3 Code order): PanelLeft + anclav wordmark on left, quiet `+` on right.
+    // 44 px traffic-light header: PanelLeft + anclav wordmark on left, quiet `+` on right.
     const titlebar = container.querySelector('[data-desktop-titlebar]') as HTMLElement
     assert.ok(titlebar && titlebar.hasAttribute('data-tauri-drag-region'))
     const headerButtons = within(titlebar).getAllByRole('button')

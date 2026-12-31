@@ -69,15 +69,13 @@ fn all_presets_are_on_for_a_new_profile() {
         env.iter()
             .any(|v| v.to_string() == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
     );
+    assert!(env.iter().any(|v| v.to_string() == "DISABLE_GROWTHBOOK=1"));
     assert!(
         env.iter()
             .any(|v| v.to_string() == "OPENCODE_DISABLE_AUTOUPDATE=1")
     );
-    assert!(
-        env.iter()
-            .any(|v| v.to_string() == "T3CODE_TELEMETRY_ENABLED=false")
-    );
-    assert!(env.iter().any(|v| v.to_string() == "ORCA_TELEMETRY_DISABLED=1"));
+    assert!(!env.iter().any(|v| v.name() == "T3CODE_TELEMETRY_ENABLED"));
+    assert!(!env.iter().any(|v| v.name() == "ORCA_TELEMETRY_DISABLED"));
     assert_eq!(env.iter().filter(|v| v.name() == "DO_NOT_TRACK").count(), 1);
     let reason = |name: &str| {
         p.blocked()
@@ -89,6 +87,20 @@ fn all_presets_are_on_for_a_new_profile() {
     assert_eq!(
         reason("statsig.anthropic.com").and_then(BlockedBy::preset),
         Some("claude-code")
+    );
+    assert_eq!(
+        reason("s-cdn.anthropic.com"),
+        Some(BlockedBy::Preset {
+            harness: Harness::ClaudeCode,
+            shared: false,
+        })
+    );
+    assert_eq!(
+        reason("hexagon-cdn.com"),
+        Some(BlockedBy::Preset {
+            harness: Harness::ClaudeCode,
+            shared: true,
+        })
     );
     assert_eq!(
         reason("statsigapi.net"),
@@ -284,4 +296,33 @@ fn agents_disabled_suppresses_harness_presets_while_keeping_custom_block_list() 
         p.environment_for(false),
         vec![EnvVar::new("DO_NOT_TRACK", "1").unwrap()]
     );
+}
+
+#[test]
+fn environment_for_installed_scopes_variables_to_installed_and_enabled_harnesses() {
+    let mut p = Presets::default();
+    let dnt = vec![EnvVar::new("DO_NOT_TRACK", "1").unwrap()];
+
+    // No harnesses installed -> only standard DO_NOT_TRACK.
+    assert_eq!(p.environment_for_installed(true, []), dnt);
+
+    // Only Claude Code installed -> only Claude Code + DO_NOT_TRACK (deduplicated).
+    let claude = p.environment_for_installed(true, [Harness::ClaudeCode, Harness::ClaudeCode]);
+    assert!(
+        claude
+            .iter()
+            .any(|v| v.to_string() == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+    );
+    assert!(claude.iter().any(|v| v.to_string() == "DISABLE_GROWTHBOOK=1"));
+    assert_eq!(claude.iter().filter(|v| v.name() == "DO_NOT_TRACK").count(), 1);
+    assert!(!claude.iter().any(|v| v.name() == "KIMI_DISABLE_TELEMETRY"));
+    assert!(!claude.iter().any(|v| v.name() == "OPENCODE_DISABLE_AUTOUPDATE"));
+    assert!(!claude.iter().any(|v| v.name() == "COPILOT_TELEMETRY_DISABLED"));
+
+    // Agents disabled -> harness vars suppressed even if installed.
+    assert_eq!(p.environment_for_installed(false, [Harness::ClaudeCode]), dnt);
+
+    // Preset turned off -> its vars omitted even when installed.
+    set(&mut p, Harness::ClaudeCode, false);
+    assert_eq!(p.environment_for_installed(true, [Harness::ClaudeCode]), dnt);
 }

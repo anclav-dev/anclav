@@ -1,31 +1,43 @@
 //! Local filesystem adapter for encrypted `.anclav` profile bundles (`ProfileBundlePort`).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anclav_app::{DiskFileInfo, ProfileBundlePort, StagedDisk, UnpackedBundle, WriteBundleRequest};
-use anclav_domain::{BundleError, BundleManifest, PortableProfile, ProfileId, ProfileSecrets};
-use rand::RngCore;
+use anclav_app::{
+    DiskFileInfo, ProfileBundlePort, StagedDisk, StagedUserData, UnpackedBundle, WriteBundleRequest,
+};
+use anclav_domain::{
+    BUNDLE_FORMAT_VERSION, BUNDLE_MAX_USER_DATA_BYTES, BUNDLE_SPARSE_VERSION, BUNDLE_USER_DATA_VERSION,
+    BundleError, BundleManifest, PortableProfile, ProfileId, ProfileSecrets,
+};
 use zeroize::Zeroizing;
 
 use crate::bundle_crypto::{AeadChunkReader, AeadChunkWriter, BundleHeader, KdfParams, derive_key};
 use crate::bundle_stream::{
     EntryCompression, EntryKind, MAX_DISK_BYTES, MAX_MANIFEST_BYTES, MAX_PROFILE_BYTES, MAX_SECRETS_BYTES,
-    StreamError, read_entry_kind, read_entry_to_sparse_file, read_entry_to_vec, write_bytes_entry,
-    write_end_marker, write_file_entry,
+    read_entry_kind, read_entry_to_vec, write_bytes_entry, write_end_marker,
 };
 use crate::disks::{DISK_FILE, allocated_bytes};
 use crate::json;
 use crate::layout::Layout;
 
-const TEMP_NONCE_LEN: usize = 8;
+#[path = "bundle_disk.rs"]
+mod disk;
+#[path = "bundle_sparse.rs"]
+mod sparse;
+#[path = "bundle_userdata.rs"]
+mod userdata;
+
+pub(crate) use userdata::PENDING_USER_DATA_FILE;
+use disk::{StagedDiskFile, boxed, open_no_follow_read, refuse_dest_symlink_or_dir, unique_temp_path};
+
 /// The name an import's staged disk starts with, in `profiles/`.
 const STAGED_DISK_PREFIX: &str = ".bundle-disk";
-const IO_BUF_BYTES: usize = 64 * 1024;
+const MIN_DISK_BYTES: u64 = 512;
+pub(super) const IO_BUF_BYTES: usize = 64 * 1024;
 
 type PortResult<T> = Result<T, anclav_app::AdapterError>;
 
@@ -50,36 +62,6 @@ impl FsBundles {
     }
 }
 
-/// Staged disk unpacked during import; removes the temp file on drop unless
-/// committed. It holds a lock on the file (`flock`) while the import runs: one
-/// the kernel let go of is an import that died midway (see
-/// [`FsBundles::remove_abandoned_staging`]).
-struct StagedDiskFile {
-    path: Option<PathBuf>,
-    _held: File,
-}
-
-impl StagedDiskFile {
-    fn new(path: PathBuf, held: File) -> Self {
-        Self {
-            path: Some(path),
-            _held: held,
-        }
-    }
-
-    fn take_path(&mut self) -> Option<PathBuf> {
-        self.path.take()
-    }
-}
-
-impl Drop for StagedDiskFile {
-    fn drop(&mut self) {
-        if let Some(path) = self.path.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
 impl FsBundles {
     /// Removes the disks imports staged and never finished (a kill, a crash or
     /// a power loss midway): a whole decrypted disk each, in the data
@@ -94,7 +76,7 @@ impl FsBundles {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            if !(name.starts_with(STAGED_DISK_PREFIX)
+            if !((name.starts_with(STAGED_DISK_PREFIX) || name.starts_with(userdata::STAGED_DATA_PREFIX))
                 && Path::new(name).extension().is_some_and(|e| e == "tmp"))
             {
                 continue;
@@ -119,8 +101,9 @@ impl ProfileBundlePort for FsBundles {
     }
 
     fn disk_info(&self, id: &ProfileId) -> PortResult<Option<DiskFileInfo>> {
-        let path = self.layout.profile(id).join(DISK_FILE);
-        match fs::metadata(&path) {
+        let dir = self.layout.profile(id);
+        crate::snapshots::undo_interrupted_restore(&dir)?;
+        match fs::metadata(dir.join(DISK_FILE)) {
             Ok(m) => Ok(Some(DiskFileInfo {
                 logical_bytes: m.len(),
                 allocated_bytes: allocated_bytes(&m),
@@ -162,28 +145,17 @@ impl ProfileBundlePort for FsBundles {
     }
 
     fn inspect_bundle(&self, in_path: &Path, passphrase: &str) -> PortResult<BundleManifest> {
-        let mut reader = open_bundle_reader(in_path, passphrase)?;
-        let kind = read_entry_kind(&mut reader).map_err(boxed)?;
-        if kind != EntryKind::Manifest {
-            return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
-        }
-        let manifest_bytes = read_entry_to_vec(&mut reader, MAX_MANIFEST_BYTES).map_err(boxed)?;
-        let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)
-            .map_err(|_| boxed(BundleError::InvalidPassphraseOrCorrupt))?;
+        let (_, manifest) = open_bundle_reader(in_path, passphrase)?;
         Ok(manifest)
     }
 
-    fn unpack_bundle(&self, in_path: &Path, passphrase: &str) -> PortResult<UnpackedBundle> {
-        let mut reader = open_bundle_reader(in_path, passphrase)?;
-
-        let k0 = read_entry_kind(&mut reader).map_err(boxed)?;
-        if k0 != EntryKind::Manifest {
-            return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
-        }
-        let manifest_bytes = read_entry_to_vec(&mut reader, MAX_MANIFEST_BYTES).map_err(boxed)?;
-        let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)
-            .map_err(|_| boxed(BundleError::InvalidPassphraseOrCorrupt))?;
-
+    fn unpack_bundle(
+        &self,
+        in_path: &Path,
+        passphrase: &str,
+        max_disk_bytes: u64,
+    ) -> PortResult<UnpackedBundle> {
+        let (mut reader, manifest) = open_bundle_reader(in_path, passphrase)?;
         let k1 = read_entry_kind(&mut reader).map_err(boxed)?;
         if k1 != EntryKind::Profile {
             return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
@@ -194,12 +166,13 @@ impl ProfileBundlePort for FsBundles {
 
         let mut secrets: Option<ProfileSecrets> = None;
         let mut disk: Option<(StagedDiskFile, u64)> = None;
+        let mut user_data: Option<(userdata::StagedUserDataFile, u64)> = None;
 
         loop {
             match read_entry_kind(&mut reader).map_err(boxed)? {
                 EntryKind::End => break,
                 EntryKind::Secrets => {
-                    if secrets.is_some() || disk.is_some() {
+                    if secrets.is_some() || disk.is_some() || user_data.is_some() {
                         return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
                     }
                     let secret_bytes = read_entry_to_vec(&mut reader, MAX_SECRETS_BYTES).map_err(boxed)?;
@@ -208,11 +181,44 @@ impl ProfileBundlePort for FsBundles {
                     secrets = Some(parsed);
                 }
                 EntryKind::Disk => {
-                    if disk.is_some() {
+                    if disk.is_some() || user_data.is_some() || !manifest.includes_disk {
                         return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
                     }
-                    let staged = self.unpack_disk_entry(&mut reader)?;
+                    if let Some(source) = manifest.disk_arch.as_deref()
+                        && source != std::env::consts::ARCH
+                    {
+                        return Err(boxed(BundleError::DiskArchMismatch {
+                            source_arch: source.to_owned(),
+                            target_arch: std::env::consts::ARCH.to_owned(),
+                        }));
+                    }
+                    let size = manifest.disk_logical_bytes;
+                    if size < MIN_DISK_BYTES {
+                        return Err(boxed(BundleError::InvalidFormat));
+                    }
+                    if size > MAX_DISK_BYTES {
+                        return Err(boxed(BundleError::TooLarge));
+                    }
+                    if size > max_disk_bytes {
+                        return Err(boxed(BundleError::LargeDiskConfirmationRequired));
+                    }
+                    let staged = self
+                        .unpack_disk_entry(&mut reader, size, manifest.format_version, disk::available_bytes)
+                        .map_err(disk::import_error)?;
+                    if staged.1 != size {
+                        return Err(boxed(BundleError::InvalidFormat));
+                    }
                     disk = Some(staged);
+                }
+                EntryKind::UserData => {
+                    if user_data.is_some() || disk.is_some() || !manifest.includes_user_data {
+                        return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
+                    }
+                    let staged = self.unpack_user_data_entry(&mut reader)?;
+                    if staged.1 != manifest.user_data_bytes {
+                        return Err(boxed(BundleError::InvalidFormat));
+                    }
+                    user_data = Some(staged);
                 }
                 EntryKind::Manifest | EntryKind::Profile => {
                     return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
@@ -220,6 +226,9 @@ impl ProfileBundlePort for FsBundles {
             }
         }
 
+        if manifest.includes_disk != disk.is_some() || manifest.includes_user_data != user_data.is_some() {
+            return Err(boxed(BundleError::InvalidFormat));
+        }
         reader.verify_eof().map_err(boxed)?;
 
         Ok(UnpackedBundle {
@@ -227,6 +236,7 @@ impl ProfileBundlePort for FsBundles {
             profile,
             secrets,
             disk: disk.map(|(file, logical_bytes)| StagedDisk::new(file, logical_bytes)),
+            user_data: user_data.map(|(file, bytes)| StagedUserData::new(file, bytes, None)),
         })
     }
 
@@ -249,62 +259,75 @@ impl ProfileBundlePort for FsBundles {
         let _ = File::open(&dir).and_then(|d| d.sync_all());
         Ok(())
     }
+
+    fn has_pending_user_data(&self, id: &ProfileId) -> bool {
+        self.has_pending_home(id)
+    }
+
+    fn export_offline_user_data(&self, id: &ProfileId, guest_user: &str) -> PortResult<StagedUserData> {
+        self.export_offline_home(id, guest_user)
+    }
+
+    fn stage_live_user_data(&self, tar_stream: &mut dyn Read) -> PortResult<StagedUserData> {
+        self.stage_live_home(tar_stream)
+    }
+
+    fn commit_user_data(&self, id: &ProfileId, staged: StagedUserData) -> PortResult<()> {
+        self.commit_staged_user_data(id, staged)
+    }
+
+    fn apply_pending_user_data(
+        &self,
+        id: &ProfileId,
+        apply: &mut dyn FnMut(&mut dyn Read) -> PortResult<()>,
+    ) -> PortResult<bool> {
+        self.apply_pending_home(id, apply)
+    }
 }
 
 impl FsBundles {
     fn stream_bundle_to_temp(&self, tmp_path: &Path, req: &WriteBundleRequest<'_>) -> PortResult<u64> {
+        let version = req.manifest.format_version;
+        if !matches!(
+            version,
+            BUNDLE_FORMAT_VERSION | BUNDLE_SPARSE_VERSION | BUNDLE_USER_DATA_VERSION
+        ) {
+            return Err(boxed(BundleError::UnsupportedVersion(version)));
+        }
+        if (version == BUNDLE_SPARSE_VERSION && !req.include_disk)
+            || (version == BUNDLE_USER_DATA_VERSION && (req.include_disk || req.user_data_path.is_none()))
+            || (version != BUNDLE_USER_DATA_VERSION && req.user_data_path.is_some())
+        {
+            return Err(boxed(BundleError::InvalidFormat));
+        }
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(json::PRIVATE_FILE)
             .custom_flags(libc::O_NOFOLLOW)
             .open(tmp_path)?;
-        let header = BundleHeader::generate(self.kdf);
+        let mut header = BundleHeader::generate(self.kdf);
+        header.version = version;
         let key = derive_key(req.passphrase, &header).map_err(boxed)?;
         let mut aead = AeadChunkWriter::new(BufWriter::with_capacity(IO_BUF_BYTES, file), &header, &key)?;
 
         // Entry 0: manifest.json (uncompressed for fast preview on inspect).
         let manifest_bytes = serde_json::to_vec(req.manifest)?;
-        write_bytes_entry(
-            &mut aead,
-            EntryKind::Manifest,
-            EntryCompression::None,
-            &manifest_bytes,
-        )?;
-
+        write_bytes_entry(&mut aead, EntryKind::Manifest, EntryCompression::None, &manifest_bytes)?;
         // Entry 1: profile.json (gzip-compressed).
         let profile_bytes = serde_json::to_vec(req.profile)?;
-        write_bytes_entry(
-            &mut aead,
-            EntryKind::Profile,
-            EntryCompression::Gzip,
-            &profile_bytes,
-        )?;
-
+        write_bytes_entry(&mut aead, EntryKind::Profile, EntryCompression::Gzip, &profile_bytes)?;
         // Optional Entry 2: secrets.json (zeroized immediately after write).
         if let Some(secrets) = req.secrets {
             let secret_bytes = Zeroizing::new(serde_json::to_vec(secrets)?);
-            write_bytes_entry(
-                &mut aead,
-                EntryKind::Secrets,
-                EntryCompression::Gzip,
-                &secret_bytes,
-            )?;
+            write_bytes_entry(&mut aead, EntryKind::Secrets, EntryCompression::Gzip, &secret_bytes)?;
         }
 
-        // Optional Entry 3: disk.raw (streamed directly from disk without buffering in RAM).
+        // Optional Entry 3: disk.raw or portable cross-OS user data (streamed without RAM buffering).
         if req.include_disk {
-            let disk_path = self.layout.profile(req.profile_id).join(DISK_FILE);
-            let mut disk_file = open_no_follow_read(&disk_path)?;
-            let meta = disk_file.metadata()?;
-            if !meta.is_file() {
-                return Err(boxed(BundleError::InvalidFormat));
-            }
-            let expected_len = meta.len();
-            if expected_len > MAX_DISK_BYTES {
-                return Err(boxed(BundleError::TooLarge));
-            }
-            write_file_entry(&mut aead, EntryKind::Disk, &mut disk_file, expected_len)?;
+            self.write_disk_entry(&mut aead, req.profile_id, req.manifest)?;
+        } else if let Some(data_path) = req.user_data_path {
+            Self::write_user_data_entry(&mut aead, data_path)?;
         }
 
         write_end_marker(&mut aead)?;
@@ -317,38 +340,12 @@ impl FsBundles {
         fs::set_permissions(tmp_path, fs::Permissions::from_mode(json::PRIVATE_FILE))?;
         Ok(len)
     }
-
-    fn unpack_disk_entry(&self, reader: &mut impl io::Read) -> PortResult<(StagedDiskFile, u64)> {
-        let profiles_dir = self.layout.profiles();
-        json::private_dir(&profiles_dir)?;
-        let staging_path = unique_temp_path(&profiles_dir.join(STAGED_DISK_PREFIX), "raw");
-        // Made under a name the sweep of abandoned imports passes over, and
-        // given the staged name only once locked: a sweep in between would
-        // take an unlocked staged file for a dead import's.
-        let making = staging_path.with_extension("new");
-        let mut out_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(json::PRIVATE_FILE)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&making)?;
-        if let Err(e) = out_file
-            .try_lock()
-            .map_err(io::Error::from)
-            .and_then(|()| fs::rename(&making, &staging_path))
-        {
-            let _ = fs::remove_file(&making);
-            return Err(e.into());
-        }
-        let staged = StagedDiskFile::new(staging_path, out_file.try_clone()?);
-        let logical_bytes = read_entry_to_sparse_file(reader, MAX_DISK_BYTES, &mut out_file)
-            .map_err(StreamError::into_adapter_error)?;
-        out_file.sync_all()?;
-        Ok((staged, logical_bytes))
-    }
 }
 
-fn open_bundle_reader(in_path: &Path, passphrase: &str) -> PortResult<AeadChunkReader<BufReader<File>>> {
+fn open_bundle_reader(
+    in_path: &Path,
+    passphrase: &str,
+) -> PortResult<(AeadChunkReader<BufReader<File>>, BundleManifest)> {
     let file = open_no_follow_read(in_path)?;
     if !file.metadata()?.is_file() {
         return Err(boxed(BundleError::InvalidFormat));
@@ -356,42 +353,29 @@ fn open_bundle_reader(in_path: &Path, passphrase: &str) -> PortResult<AeadChunkR
     let mut buffered = BufReader::with_capacity(IO_BUF_BYTES, file);
     let (header, header_raw) = BundleHeader::read_from(&mut buffered).map_err(boxed)?;
     let key = derive_key(passphrase, &header).map_err(boxed)?;
-    Ok(AeadChunkReader::new(buffered, &header, header_raw, &key))
-}
-
-fn open_no_follow_read(path: &Path) -> PortResult<File> {
-    match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
+    let mut reader = AeadChunkReader::new(buffered, &header, header_raw, &key);
+    let kind = read_entry_kind(&mut reader).map_err(boxed)?;
+    if kind != EntryKind::Manifest {
+        return Err(boxed(BundleError::InvalidPassphraseOrCorrupt));
+    }
+    let manifest_bytes = read_entry_to_vec(&mut reader, MAX_MANIFEST_BYTES).map_err(boxed)?;
+    let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|_| boxed(BundleError::InvalidPassphraseOrCorrupt))?;
+    if (manifest.includes_disk && manifest.disk_logical_bytes > MAX_DISK_BYTES)
+        || (manifest.includes_user_data && manifest.user_data_bytes > BUNDLE_MAX_USER_DATA_BYTES)
     {
-        Ok(f) => Ok(f),
-        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => Err(boxed(BundleError::SymlinkRefused)),
-        Err(e) => Err(e.into()),
+        return Err(boxed(BundleError::TooLarge));
     }
-}
-
-fn refuse_dest_symlink_or_dir(path: &Path) -> PortResult<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() => Err(boxed(BundleError::SymlinkRefused)),
-        Ok(meta) if meta.is_dir() => Err(boxed(BundleError::InvalidFormat)),
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
+    if manifest.format_version != header.version
+        || (manifest.includes_disk && manifest.disk_logical_bytes < MIN_DISK_BYTES)
+        || (header.version == BUNDLE_SPARSE_VERSION && !manifest.includes_disk)
+        || (header.version == BUNDLE_USER_DATA_VERSION
+            && (manifest.includes_disk || !manifest.includes_user_data))
+        || (header.version != BUNDLE_USER_DATA_VERSION && manifest.includes_user_data)
+    {
+        return Err(boxed(BundleError::InvalidFormat));
     }
-}
-
-fn unique_temp_path(target: &Path, ext: &str) -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let mut suffix = [0u8; TEMP_NONCE_LEN];
-    rand::rng().fill_bytes(&mut suffix);
-    let hex = u64::from_ne_bytes(suffix);
-    target.with_extension(format!("{ext}.{}.{n}.{hex:016x}.tmp", std::process::id()))
-}
-
-fn boxed(err: BundleError) -> anclav_app::AdapterError {
-    Box::new(err)
+    Ok((reader, manifest))
 }
 
 #[cfg(test)]

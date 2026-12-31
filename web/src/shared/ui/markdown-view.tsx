@@ -1,4 +1,4 @@
-/* Markdown from a machine shown as a page (veil's `chat/Markdown.tsx`):
+/* Markdown from a machine shown as a page:
    headings, lists, quotes, tables and code blocks in their colours, built as
    React elements from `lib/markdown.ts` — never HTML. A link is its words
    with the address beside them, not a link; an image is its description;

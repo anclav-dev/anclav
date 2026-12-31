@@ -60,6 +60,12 @@ fn values_go_as_arguments_and_the_page_last() {
         "the tab list's host is laid in"
     );
     assert!(SCRIPT.contains("for d in sys dev; do"));
+    assert!(SCRIPT.contains(
+        r#"mount -t proc -o hidepid=invisible,gid=proc proc "$root/proc" 2>/dev/null || mount -t proc proc "$root/proc""#
+    ));
+    assert!(DATA_SCRIPT.contains(
+        r#"mount -t proc -o hidepid=invisible,gid=proc proc "$root/proc" 2>/dev/null || mount -t proc proc "$root/proc""#
+    ));
     assert!(
         SCRIPT.contains("if [ -z \"$limits\" ]; then\n  for d in tmp home; do mount --rbind"),
         "the whole /home and /tmp are the browser's unless an agent may drive it"

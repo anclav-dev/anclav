@@ -104,7 +104,8 @@ pub use browser_update::{
     is_newer_tag, is_valid_camoufox_tag, override_beats_image,
 };
 pub use bundle::{
-    DiskFileInfo, ProfileBundlePort, ProfileBundleService, StagedDisk, UnpackedBundle, WriteBundleRequest,
+    DiskFileInfo, GuestUserData, ProfileBundlePort, ProfileBundleService, StagedDisk, StagedUserData,
+    UnpackedBundle, WriteBundleRequest,
 };
 pub use by_location::ByLocation;
 pub use check::{Finding, GUEST_SCRIPT, PrivacyReport, analyze, privacy_check};

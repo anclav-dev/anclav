@@ -1,4 +1,4 @@
-/* Dependency rules of the app, as a ratchet (carried over from veil).
+/* Dependency rules of the app, as a ratchet.
 
    dependency-cruiser checks the rules in `.dependency-cruiser.cjs`; this
    script counts the violations per importing file and rule and compares the

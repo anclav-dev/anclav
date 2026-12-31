@@ -106,11 +106,15 @@ fn forget_direct_removes_only_anclav_service_files_and_keeps_user_work_intact() 
     let user_work = home.join("work/my-repo");
     fs::create_dir_all(&user_work).unwrap();
     fs::write(user_work.join("README.md"), "keep me").unwrap();
+    fs::create_dir_all(home.join(".config/env-bridge")).unwrap();
+    fs::write(home.join(".config/env-bridge/env-p1.sh"), "export FOO=1\n").unwrap();
     fs::create_dir_all(home.join(".config/anclav")).unwrap();
-    fs::write(home.join(".config/anclav/env-p1.sh"), "export FOO=1\n").unwrap();
+    fs::write(home.join(".config/anclav/env-p1.sh"), "export OLD=1\n").unwrap();
     fs::write(
         home.join(".bashrc"),
-        "export USER_VAR=1\n[ -r \"$HOME/.config/anclav/env-p1.sh\" ] && . \"$HOME/.config/anclav/env-p1.sh\" # anclav-direct-env:p1\n",
+        "export USER_VAR=1\n\
+         [ -r \"$HOME/.config/env-bridge/env-p1.sh\" ] && . \"$HOME/.config/env-bridge/env-p1.sh\" # managed-env:p1\n\
+         [ -r \"$HOME/.config/anclav/env-p1.sh\" ] && . \"$HOME/.config/anclav/env-p1.sh\" # anclav-direct-env:p1\n",
     )
     .unwrap();
 
@@ -125,14 +129,11 @@ fn forget_direct_removes_only_anclav_service_files_and_keeps_user_work_intact() 
 
     assert!(!places.profile("p1").exists(), "anclav profile dir removed");
     assert!(!places.run("p1").exists(), "anclav run dir removed");
+    assert!(!home.join(".config/env-bridge/env-p1.sh").exists());
     assert!(!home.join(".config/anclav/env-p1.sh").exists());
-    assert!(
-        user_work.join("README.md").is_file(),
-        "user ~/work MUST stay untouched"
-    );
+    assert!(user_work.join("README.md").is_file(), "user ~/work stays");
     let bashrc = fs::read_to_string(home.join(".bashrc")).unwrap();
-    assert!(bashrc.contains("USER_VAR=1"));
-    assert!(!bashrc.contains("anclav-direct-env:p1"));
+    assert!(bashrc.contains("USER_VAR=1") && !bashrc.contains("managed-env:p1") && !bashrc.contains("anclav-direct-env:p1"));
 }
 
 #[test]
@@ -285,7 +286,7 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         ..DirectConfig::default()
     };
     write_env_file(&home, &run_dir, "p1", &cfg, 18080, false, false).unwrap();
-    let env_raw = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let env_raw = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(
         env_raw.contains("export PATH=\"$HOME/.local/bin:$PATH\""),
         "{env_raw}"
@@ -348,13 +349,13 @@ fn direct_daemon_handles_idle_session_secrets_uninstall_symlinks_and_env_path() 
         ),
         ControlResponse::Ok
     );
-    let updated = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
-    assert!(updated.contains("anclav-proxy-deadbeef01234567"), "{updated}");
+    let updated = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
+    assert!(updated.contains("sk-local-deadbeef01234567"), "{updated}");
     assert!(updated.contains("ANTHROPIC_API_KEY"), "{updated}");
     assert!(!updated.contains("OPENAI_API_KEY"), "{updated}");
 
     // 3. Uninstall removes symlinks in ~/.local/bin pointing into the uninstalled harness.
-    let harness_bin = home.join(".local/share/anclav/harnesses/claude/1.0/claude");
+    let harness_bin = home.join(anclav_domain::DIRECT_HARNESS_DIR).join("claude/1.0/claude");
     fs::create_dir_all(harness_bin.parent().unwrap()).unwrap();
     fs::write(&harness_bin, "#!/bin/sh\n").unwrap();
     let local_bin = home.join(".local/bin");

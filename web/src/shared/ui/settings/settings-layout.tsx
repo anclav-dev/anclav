@@ -1,16 +1,12 @@
-/* A T3 «Settings» section and row: the section title above a group card,
+/* A «Settings» section and row: the section title above a group card,
    rows inside separated by a line; in a row the name, explanation and
    state on the left, the control on the right (in a narrow row — under
    the text, by the width of the row container `@container/settings-row`,
    not the window).
 
-   The look is borrowed. Without searching the settings (highlighting the
-   target, scrolling to it), scopes (project/environment, inheritance,
-   «reset to default»), administrator locks and connection rights — the
-   console has one machine and one person. A section, as in T3, has only
-   a title: a grey explanation under it read as yet another row. A row's
-   explanation is one sentence, the rest is under «More» (`details`, T3
-   ExpandableText). */
+   A section has only a title (a grey explanation under it reads like another
+   row). A row's explanation is one sentence, with any extra detail tucked
+   under «More» (`details`, `ExpandableText`). */
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Undo2Icon } from "lucide-react";
 
@@ -89,8 +85,7 @@ export function SettingsRow({
   icon?: ReactNode;
   status?: ReactNode;
   control?: ReactNode;
-  /** Where the value comes from (`SettingInheritance`) — next to the name,
-   *  as in T3. */
+  /** Where the value comes from (`SettingInheritance`) — next to the name. */
   inheritance?: ReactNode;
   /** «Reset» (`SettingResetButton`) — next to the name. */
   resetAction?: ReactNode;
@@ -172,8 +167,8 @@ export function SettingsField({ label, hint, children, className }: {
   );
 }
 
-/** «Reset to default» on a row — an icon, a tooltip on hover (T3
- *  `SettingResetButton`). Focus stays on the row: the button goes away after the
+/** «Reset to default» on a row — an icon with a tooltip on hover
+ *  (`SettingResetButton`). Focus stays on the row: the button goes away after the
  *  reset. */
 export function SettingResetButton({ ariaLabel, tooltip, disabled = false, onClick }: {
   ariaLabel: string;

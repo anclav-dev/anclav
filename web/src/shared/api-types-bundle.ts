@@ -2,6 +2,8 @@
 
 export type BundleResources = { cores: number; memoryMib: number; diskMib: number }
 
+export type BundleDiskMode = 'none' | 'full_disk' | 'user_data'
+
 export type BundlePathChoice = {
   token: string
   fileName: string
@@ -13,6 +15,10 @@ export type BundleExportInfo = {
   diskExists: boolean
   diskAllocatedBytes: number
   diskLogicalBytes: number
+  maxDiskBytes: number
+  diskArch: string
+  userDataAvailable: boolean
+  browserRunning: boolean
   hasSecrets: boolean
   suggestedFileName: string
 }
@@ -29,8 +35,13 @@ export type BundleManifest = {
   includesSecrets: boolean
   secretCount: number
   includesDisk: boolean
+  requiresDiskConfirmation: boolean
   diskLogicalBytes: number
   diskAllocatedBytes: number
+  diskArch?: string
+  hostArch: string
+  includesUserData: boolean
+  userDataBytes: number
 }
 
 export type BundleExportResult = {
@@ -50,8 +61,10 @@ export type BundleApi<Summary> = {
     passphrase: string,
     includeSecrets: boolean,
     includeDisk: boolean,
+    legacyFormat?: boolean,
+    diskMode?: BundleDiskMode,
   ): Promise<BundleExportResult>
   revealBundleFile(token: string): Promise<void>
   inspectProfileBundle(pathToken: string, passphrase: string): Promise<BundleManifest>
-  importProfileBundle(pathToken: string, passphrase: string, name?: string | null): Promise<Summary>
+  importProfileBundle(pathToken: string, passphrase: string, name?: string | null, approvedDiskBytes?: number): Promise<Summary>
 }

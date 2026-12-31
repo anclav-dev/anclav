@@ -24,12 +24,6 @@ KVER="${KERNEL_VER}${LOCAL_VER}"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-STOCK_CFG=$(ls "$ROOT"/boot/config-* 2>/dev/null | sort -V | tail -1 || true)
-if [ -z "$STOCK_CFG" ]; then
-  echo "build-kernel-amd64.sh: no /boot/config-* found in $ROOT" >&2
-  exit 1
-fi
-
 install_from_artifacts() {
   local art_dir=$1
   rm -rf "$ROOT"/usr/lib/modules/* "$ROOT"/boot/vmlinuz-* "$ROOT"/boot/initrd.img-* \
@@ -44,9 +38,19 @@ install_from_artifacts() {
   mkdir -p "$ROOT/etc/initramfs-tools/scripts/local-bottom"
   install -m 755 "$SRC/rootfs/etc/initramfs-tools/scripts/local-bottom/system-layer" \
     "$ROOT/etc/initramfs-tools/scripts/local-bottom/system-layer"
+  local mounted_proc=0
+  if [ ! -e "$ROOT/proc/self" ]; then
+    mkdir -p "$ROOT/proc"
+    mount -t proc proc "$ROOT/proc"
+    mounted_proc=1
+  fi
   chroot "$ROOT" depmod -a "$KVER"
   chroot "$ROOT" update-initramfs -c -k "$KVER"
+  if [ "$mounted_proc" -eq 1 ]; then
+    umount "$ROOT/proc"
+  fi
   rm -f "$ROOT/etc/initramfs-tools/scripts/local-bottom/system-layer"
+  rm -f "$ROOT"/boot/config-* "$ROOT"/boot/System.map-*
 
   test -s "$ROOT/boot/vmlinuz-$KVER"
   test -s "$ROOT/boot/initrd.img-$KVER"
@@ -59,6 +63,12 @@ if [ -n "$CACHE_DIR" ] && [ -f "$CACHE_DIR/kernel.release" ] \
   echo "reusing cached amd64 microVM kernel $KVER from $CACHE_DIR"
   install_from_artifacts "$CACHE_DIR"
   exit 0
+fi
+
+STOCK_CFG=$(ls "$ROOT"/boot/config-* 2>/dev/null | sort -V | tail -1 || true)
+if [ -z "$STOCK_CFG" ]; then
+  echo "build-kernel-amd64.sh: no /boot/config-* found in $ROOT" >&2
+  exit 1
 fi
 
 echo "downloading Linux $KERNEL_VER for amd64 microVM kernel build..."
@@ -191,7 +201,7 @@ make ARCH=x86_64 KBUILD_BUILD_USER=debian KBUILD_BUILD_HOST=debian -j"$(nproc)" 
 ART="$WORK/art"
 mkdir -p "$ART" "$WORK/modroot"
 cp vmlinux "$ART/vmlinux"
-strip --strip-debug "$ART/vmlinux"
+"${CROSS_COMPILE:-}strip" --strip-debug "$ART/vmlinux"
 cp .config "$ART/config"
 make ARCH=x86_64 INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 modules_install >/dev/null
 rm -f "$WORK/modroot/lib/modules/$KVER/build" "$WORK/modroot/lib/modules/$KVER/source"

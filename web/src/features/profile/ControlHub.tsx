@@ -1,4 +1,4 @@
-/* Control Hub main canvas for an active profile (T3/OpenCode Carbon):
+/* Control Hub main canvas for an active profile:
    1. Active alerts only (`ProfileHeader` with `alertsOnly` — zero noise when healthy)
    2. Collapsible 3-card resource strip (`CPU`, `RAM`, `Disk`)
    3. Configurable work blocks (`Browser`, `Projects`)

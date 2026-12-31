@@ -126,7 +126,9 @@ impl Browser {
 
     /// Pages programs in the machine ask for, one URL per connection.
     pub(super) fn serve_requests(self: Arc<Self>) -> Result<()> {
-        fs::create_dir_all(Path::new(OPEN_SOCKET).parent().context("socket folder")?)?;
+        let dir = Path::new(OPEN_SOCKET).parent().context("socket folder")?;
+        fs::create_dir_all(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o711))?;
         let _ = fs::remove_file(OPEN_SOCKET);
         let listener = UnixListener::bind(OPEN_SOCKET).context("listen for pages to open")?;
         fs::set_permissions(OPEN_SOCKET, fs::Permissions::from_mode(0o666))?;

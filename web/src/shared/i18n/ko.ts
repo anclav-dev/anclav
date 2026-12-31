@@ -392,5 +392,7 @@ export const ko: Record<string, string> = {
   'Checks': '확인',
   'Copied password · clears in 30s': '비밀번호를 복사했습니다 · 30초 후 삭제',
   '{n} files left': '파일 {n}개 남음',
+  'The jump host configuration is not valid.': '점프 호스트 구성이 올바르지 않습니다.',
+  'Choose a server first to configure the SSH Proxy exit.': 'SSH 프록시 출구를 구성하려면 먼저 서버를 선택하세요.',
   ...koWinEngine,
 }

@@ -1,4 +1,4 @@
-/* Veil / `@pierre/diffs`-inspired unified & side-by-side diff viewer.
+/* Unified & side-by-side diff viewer.
    Features syntax highlighting (`useHighlight` by file extension), word-level
    inline emphasis, 3px left change bars, dual tabular line gutters, 5-slot
    diffstat meter, whitespace filter, line wrap toggle, and full `<VisibleText />`

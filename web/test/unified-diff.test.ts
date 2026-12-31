@@ -1,5 +1,5 @@
-/* Unit tests for the Veil/Pierre-style unified diff parser, word-level LCS
-   diff, whitespace filter, split alignment, and syntax+word overlay. */
+/* Unit tests for the unified diff parser, word-level LCS diff, whitespace
+   filter, split alignment, and syntax+word overlay. */
 import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 

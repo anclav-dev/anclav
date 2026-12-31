@@ -97,8 +97,6 @@ export const zhErrors: Record<string, string> = {
   'https:// proxies are not supported: use http:// or socks5://.':
     '不支持 https:// 代理：请使用 http:// 或 socks5://。',
   'The line has no port: add it as host:port.': '缺少端口号：请按 host:port 格式补充。',
-  'A % in the user or password needs two hex digits after it; a % itself is %25.':
-    '用户名或密码中的 % 后须跟两位十六进制数字；字面量 % 请写作 %25。',
   'The line is not like host:port, user:pass@host:port or host:port:user:pass.':
     '格式不符合 host:port、user:pass@host:port 或 host:port:user:pass。',
   'The password was given twice.': '密码被重复填写。',

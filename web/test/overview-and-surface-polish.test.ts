@@ -1,4 +1,4 @@
-/* Wave 3B UI polish tests: top-pinned Overview with Running KPI + primary CTA,
+/* Overview & surface polish tests: top-pinned Overview with Running KPI + primary CTA,
    aligned OverviewMachineRow (no DayBars, max 2 tags + +N), 3-weight ProfileHeader,
    balanced 2x2 Panel ModuleCards without duplicate detail titles, true Spotlight
    ProfileSwitcher (borderless SearchInput, content-sized height, shortcut footer),
@@ -59,8 +59,8 @@ afterEach(() => {
 
 function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   return {
-    id: 'w3b',
-    name: 'Wave 3B',
+    id: 'overview-vm',
+    name: 'Overview VM',
     state: 'running',
     exit: 'none',
     hardware: { cpu: 'Neoverse-N1', cores: 4, memoryMib: 4096 },
@@ -70,7 +70,7 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
     personaEnabled: true,
     vaultEnabled: true,
     device: {
-      hostname: 'debian-w3b',
+      hostname: 'debian-overview',
       user: 'sam',
       cpu: 'neoverse-n1',
       timezone: 'UTC',
@@ -87,7 +87,7 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
     exitView: { kind: 'none', hasPassword: false },
     exitPin: { mode: 'off' },
     components: ['browser'],
-    sshAlias: 'anclav-w3b',
+    sshAlias: 'anclav-overview-vm',
     sshConfigEnabled: false,
     location: 'local',
     encrypted: false,
@@ -102,7 +102,7 @@ function makeProfile(overrides: Partial<ProfileDetail> = {}): ProfileDetail {
   }
 }
 
-describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
+describe('Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
   it('pins Overview to top, shows Running count + RAM KPI, primary New profile CTA, and decluttered rows', async () => {
     const runningProfile: ProfileSummary = {
       id: 'run-1', name: 'Work', state: 'running', exit: 'none',
@@ -167,7 +167,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
     const filesBtn = screen.getByRole('button', { name: 'Explorer' })
     const terminalBtn = screen.getByRole('button', { name: /Terminal/ })
     const browserBtn = screen.getByRole('button', { name: 'Browser' })
-    const moreBtn = screen.getByRole('button', { name: 'More for Wave 3B' })
+    const moreBtn = screen.getByRole('button', { name: 'More for Overview VM' })
     assert.ok(screen.getByRole('button', { name: 'Connect app' }).className.includes('bg-primary'))
     assert.equal(screen.queryByRole('button', { name: 'Choose editor' }), null)
     assert.ok(filesBtn.className.includes('border-transparent'))
@@ -232,7 +232,7 @@ describe('Wave 3B: Overview, ProfileHeader, Modules 2x2 & Spotlight', () => {
   })
 })
 
-describe('Wave 3B: Part 2 polish checklist', () => {
+describe('Surface polish checklist', () => {
   it('renders flat radio rows in SecretsSettings with no nested ChoiceCards', async () => {
     api.secretStore = async () => ({
       chosen: { kind: 'keychain' },
@@ -288,18 +288,18 @@ describe('Wave 3B: Part 2 polish checklist', () => {
     api.onConnections = () => noop
     api.machineEvents = async () => [{ at: 1_765_000_000, kind: 'started', facts: { by: 'you' } }]
 
-    const conn = renderUi(h(ConnectionLogSection, { profileId: 'w3b', onOpenAll: noop }))
+    const conn = renderUi(h(ConnectionLogSection, { profileId: 'overview-vm', onOpenAll: noop }))
     const hostEl = await screen.findByText('example.com:443')
     assert.equal(screen.queryByRole('button', { name: /Recent activity/ }), null)
     assert.ok(!hostEl.parentElement!.className.includes('hover:bg-accent'))
     conn.unmount()
 
-    const fullConn = renderUi(h(ConnectionsFullView, { profileId: 'w3b', onBack: noop }))
+    const fullConn = renderUi(h(ConnectionsFullView, { profileId: 'overview-vm', onBack: noop }))
     const fullHost = await screen.findByText('example.com:443')
     assert.ok(!fullHost.closest('.px-3')!.className.includes('hover:bg-accent'), 'ConnectionsFullView rows have no hover tint')
     fullConn.unmount()
 
-    renderUi(h(EventsSection, { profileId: 'w3b' }))
+    renderUi(h(EventsSection, { profileId: 'overview-vm' }))
     const startedEl = await screen.findByText('Machine started')
     assert.ok(!startedEl.closest('.px-4')!.className.includes('hover:bg-accent'))
   })

@@ -4,7 +4,7 @@ import { type CxOptions, cx } from 'class-variance-authority'
 import { extendTailwindMerge } from 'tailwind-merge'
 
 // Our font sizes, layers, durations, shadows and dialog sizes
-// (`styles/t3.css`, `styles/design-tokens.css`) registered so they replace
+// (`styles/theme.css`, `styles/design-tokens.css`) registered so they replace
 // the built-in values they compete with instead of being read as colours.
 const twMerge = extendTailwindMerge<'dialog-h'>({
   extend: {

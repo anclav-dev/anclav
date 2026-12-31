@@ -1,5 +1,5 @@
-/* The app has one look — the dark one — and no way to change it (carried
-   over from veil): no light palette, no theme switch, no remembered theme. The page asks the browser
+/* The app has one look — the dark one — and no way to change it: no light
+   palette, no theme switch, no remembered theme. The page asks the browser
    for dark native controls and scrollbars whatever the system theme. */
 import { strict as assert } from 'node:assert'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -42,6 +42,6 @@ describe('one dark look', () => {
   })
 
   it('native controls and scrollbars are dark whatever the system theme', () => {
-    assert.match(read(join(WEB, 'src/styles/t3.css')), /color-scheme: dark;/)
+    assert.match(read(join(WEB, 'src/styles/theme.css')), /color-scheme: dark;/)
   })
 })

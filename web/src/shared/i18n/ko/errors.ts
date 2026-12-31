@@ -97,8 +97,6 @@ export const koErrors: Record<string, string> = {
   'https:// proxies are not supported: use http:// or socks5://.':
     'https:// 프록시는 지원되지 않습니다. http:// 또는 socks5://를 사용하세요.',
   'The line has no port: add it as host:port.': '포트가 없습니다. host:port 형식으로 추가하세요.',
-  'A % in the user or password needs two hex digits after it; a % itself is %25.':
-    '사용자나 비밀번호의 % 뒤에는 16진수 두 자리가 와야 합니다. % 문자 자체는 %25로 작성하세요.',
   'The line is not like host:port, user:pass@host:port or host:port:user:pass.':
     'host:port, user:pass@host:port 또는 host:port:user:pass 형식이 아닙니다.',
   'The password was given twice.': '비밀번호가 두 번 입력되었습니다.',

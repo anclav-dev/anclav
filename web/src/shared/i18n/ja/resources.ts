@@ -124,6 +124,12 @@ export const jaResources: Record<string, string> = {
   'Delete snapshot?': 'スナップショットを削除しますか？',
   'Delete snapshot «{name}»? This cannot be undone.': 'スナップショット「{name}」を削除しますか？元に戻せません。',
   'Snapshot created': 'スナップショットを作成しました',
+  'Back up the current disk first?': '先に現在のディスクをバックアップしますか？',
+  'Back up and restore': 'バックアップして復元',
+  'The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.': '以前のスナップショット「{name}」にはディスクサイズの記録がなく、一部が欠けている可能性があります。復元前に anclav が現在のディスクをバックアップします。',
+  'The disk image is empty or its size differs from the snapshot record.': 'ディスクイメージが空か、サイズがスナップショットの記録と一致しません。',
+  'Restore did not finish. You can find backup {id} in the snapshot list.': '復元が完了しませんでした。バックアップ {id} はスナップショット一覧にあります。',
+  'Snapshot restored. The previous disk is in the snapshot list.': '復元しました。以前のディスクはスナップショット一覧にあります。',
   'Snapshot restored': 'スナップショットを復元しました',
   'Snapshot deleted': 'スナップショットを削除しました',
   'This snapshot is not there any more.': 'このスナップショットはすでに存在しません。',
@@ -218,4 +224,6 @@ export const jaResources: Record<string, string> = {
   'Space this profile takes on disk out of its limit': '上限に対するこのプロファイルのディスク使用量',
   'This profile runs directly on your server': 'このプロファイルはサーバー上で直接実行されます',
   'Snapshot pages': 'スナップショットのページ',
+  'Back up the current disk before restoring this older snapshot.':
+    'この古いスナップショットを復元する前に、現在のディスクをバックアップしてください。',
 }

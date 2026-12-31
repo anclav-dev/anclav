@@ -154,7 +154,8 @@ pub fn compute_status(isolation: &IsolationCheck, network: &NetworkCheck) -> Rea
 
 /// Orchestrates [`privacy_check`] and [`ReachService`] into a single [`ProfileReadyReport`].
 #[derive(Debug)]
-pub struct ReadyService<'a, S, V, X, P, R, Sh, H> {
+pub struct ReadyService<'a, S, V, X, P, R, Sh, H, B> {
+    pub servers: &'a B,
     pub store: &'a S,
     pub vault: &'a V,
     pub exits: &'a X,
@@ -164,7 +165,7 @@ pub struct ReadyService<'a, S, V, X, P, R, Sh, H> {
     pub host: &'a H,
 }
 
-impl<S, V, X, P, R, Sh, H> ReadyService<'_, S, V, X, P, R, Sh, H>
+impl<S, V, X, P, R, Sh, H, B: crate::ServerStore> ReadyService<'_, S, V, X, P, R, Sh, H, B>
 where
     S: ProfileStore,
     V: SecretVault + ProxyVault,
@@ -262,6 +263,7 @@ where
             return Ok(self.non_agent_network(profile));
         }
         let reach = ReachService {
+            servers: self.servers,
             store: self.store,
             vault: self.vault,
             exits: self.exits,

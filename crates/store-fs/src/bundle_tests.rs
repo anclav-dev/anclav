@@ -4,8 +4,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 use anclav_app::{ProfileBundlePort, WriteBundleRequest};
 use anclav_domain::{
-    ApiKey, BUNDLE_FORMAT_VERSION, BundleError, BundleManifest, Components, Device, ExitSecrets,
-    PortableProfile, ProfileId, ProfileSecrets, Provider, PublicExit, Resources,
+    ApiKey, BUNDLE_FORMAT_VERSION, BundleError, BundleManifest, Components, Device, PortableProfile,
+    ProfileId, ProfileSecrets, Provider, PublicExit, Resources,
 };
 use rand::SeedableRng;
 
@@ -69,17 +69,15 @@ fn sample_manifest(includes_secrets: bool, includes_disk: bool, disk_len: u64) -
         includes_disk,
         disk_logical_bytes: disk_len,
         disk_allocated_bytes: disk_len,
+        disk_arch: None,
+        includes_user_data: false,
+        user_data_bytes: 0,
     }
 }
 
 fn sample_secrets() -> ProfileSecrets {
-    let mut s = ProfileSecrets {
-        exit: ExitSecrets {
-            proxy_password: Some("proxy-pass-secret".into()),
-            ..ExitSecrets::default()
-        },
-        ..ProfileSecrets::default()
-    };
+    let mut s = ProfileSecrets::default();
+    s.exit.proxy_password = Some("proxy-pass-secret".into());
     s.providers.insert(
         Provider::Anthropic,
         ApiKey::try_from("sk-ant-api03-1234567890".to_owned()).unwrap(),
@@ -121,6 +119,7 @@ fn bundle_round_trips_profile_secrets_and_sparse_disk_with_0600_mode() {
             profile: &portable,
             secrets: Some(&secrets),
             include_disk: true,
+            user_data_path: None,
         })
         .unwrap();
     assert!(written > 0);
@@ -142,7 +141,9 @@ fn bundle_round_trips_profile_secrets_and_sparse_disk_with_0600_mode() {
     assert_eq!(inspected, manifest);
 
     // Full unpack and disk commit.
-    let unpacked = bundles.unpack_bundle(&out_path, "correct-horse-battery").unwrap();
+    let unpacked = bundles
+        .unpack_bundle(&out_path, "correct-horse-battery", MAX_DISK_BYTES)
+        .unwrap();
     assert_eq!(unpacked.manifest, manifest);
     assert_eq!(unpacked.profile, portable);
     assert_eq!(unpacked.secrets, Some(secrets));
@@ -179,6 +180,7 @@ fn wrong_passphrase_tampering_and_symlinks_are_rejected_without_leftovers() {
             profile: &portable,
             secrets: None,
             include_disk: false,
+            user_data_path: None,
         })
         .unwrap();
 
@@ -198,7 +200,7 @@ fn wrong_passphrase_tampering_and_symlinks_are_rejected_without_leftovers() {
     bytes[last] ^= 0xff;
     fs::write(&tampered, &bytes).unwrap();
     let unpack_err = bundles
-        .unpack_bundle(&tampered, "valid-passphrase-1")
+        .unpack_bundle(&tampered, "valid-passphrase-1", MAX_DISK_BYTES)
         .unwrap_err();
     assert_eq!(
         unpack_err.downcast_ref::<BundleError>(),
@@ -227,6 +229,7 @@ fn wrong_passphrase_tampering_and_symlinks_are_rejected_without_leftovers() {
             profile: &portable,
             secrets: None,
             include_disk: false,
+            user_data_path: None,
         })
         .unwrap_err();
     assert_eq!(
@@ -254,6 +257,7 @@ fn default_argon2id_kdf_parameters_round_trip_cleanly() {
             profile: &portable,
             secrets: None,
             include_disk: false,
+            user_data_path: None,
         })
         .unwrap();
 
@@ -287,7 +291,7 @@ fn gzip_bomb_over_declared_or_cap_is_blocked() {
 fn compressed_frame_cap_blocks_gzip_header_bombs_and_sink_io_errors_stay_io() {
     use std::io::Cursor;
 
-    use crate::bundle_stream::{compressed_cap, stream_decode_entry};
+    use crate::bundle_stream::{StreamError, compressed_cap, stream_decode_entry};
 
     // Craft a valid gzip stream of empty non-final deflate stored blocks (0 uncompressed bytes)
     // whose compressed size exceeds `compressed_cap(64)` — only FrameReader's compressed cap stops it.
@@ -348,7 +352,7 @@ fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones(
     fs::write(&abandoned, b"a decrypted disk").unwrap();
     let running = profiles.join(".bundle-disk.raw.4243.0.00000000cafef00d.tmp");
     fs::write(&running, b"a disk being unpacked").unwrap();
-    let held = fs::File::open(&running).unwrap();
+    let held = File::open(&running).unwrap();
     held.try_lock().unwrap();
     // An import's file the instant before it is locked: not yet staged.
     let making = profiles.join(".bundle-disk.raw.4244.0.00000000feedface.new");
@@ -360,3 +364,12 @@ fn a_disk_an_import_staged_and_never_finished_is_removed_but_not_a_running_ones(
     assert!(making.exists(), "an import's file was taken before it was locked");
     drop(held);
 }
+
+#[path = "bundle_disk_tests.rs"]
+mod disk;
+
+#[path = "bundle_export_tests.rs"]
+mod export;
+
+#[path = "bundle_hardening_tests.rs"]
+mod hardening;

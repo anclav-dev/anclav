@@ -135,8 +135,8 @@ fn cursor_identity(places: &Places) -> Option<Vec<u8>> {
         .find_map(|dir| file(&dir.join("cli-config.json")))
 }
 
-/// Antigravity's token files: the legacy one and the unified one, and the
-/// file that picks the unified one (Orca's `resolveActiveAntigravitySlot`).
+/// Antigravity's token files: the legacy one, the unified one, and the
+/// selector file that picks the unified one.
 /// 1.5.26 has no such file and reads the unified token only when told to, so
 /// without it either token counts.
 fn antigravity_status(places: &Places) -> ReadStatus {

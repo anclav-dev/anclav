@@ -148,6 +148,35 @@ pub fn device_names_host(device: &anclav_domain::Device, host: &impl HostFacts) 
         .collect()
 }
 
+fn is_ip_token_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b':')
+}
+
+/// Matches `needle` inside `haystack` on IP-token boundaries (adjacent bytes
+/// must not be ASCII alphanumeric, `.`, or `:`) so `192.168.1.1` never
+/// false-positives on `192.168.1.10`.
+fn contains_ip_token(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let mut offset = 0;
+    while let Some(rel) = haystack[offset..].find(needle) {
+        let start = offset + rel;
+        let end = start + needle.len();
+        let before_ok = start == 0 || !is_ip_token_char(bytes[start - 1]);
+        let after_ok = end == bytes.len() || !is_ip_token_char(bytes[end]);
+        if before_ok && after_ok {
+            return true;
+        }
+        offset = start + 1;
+        while offset < haystack.len() && !haystack.is_char_boundary(offset) {
+            offset += 1;
+        }
+    }
+    false
+}
+
 pub fn analyze(profile: &Profile, output: &str, host: &impl HostFacts) -> PrivacyReport {
     let (facts, _dump) = output.split_once("--- dump").unwrap_or((output, ""));
     let facts: BTreeMap<String, String> = facts
@@ -160,7 +189,14 @@ pub fn analyze(profile: &Profile, output: &str, host: &impl HostFacts) -> Privac
     let lower = output.to_lowercase();
     let mut findings: Vec<Finding> = markers
         .iter()
-        .filter(|(_, value)| lower.contains(&value.to_lowercase()))
+        .filter(|(what, value)| {
+            let needle = value.to_lowercase();
+            if matches!(what, HostValue::Ip | HostValue::Gateway | HostValue::DnsServer) {
+                contains_ip_token(&lower, &needle)
+            } else {
+                lower.contains(&needle)
+            }
+        })
         .map(|(what, value)| Finding::HostValue {
             what: *what,
             value: value.clone(),
@@ -303,5 +339,49 @@ mod tests {
              mounts_from_host\t0\nroot_df_bytes\t16819093504\ndmi\t \n--- dump\nPATH=/usr/bin\n";
         let report = analyze(&p, out, &Host);
         assert!(report.ok(), "{:?}", report.findings);
+    }
+
+    #[test]
+    fn ip_markers_match_only_on_token_boundaries() {
+        struct NetHost;
+        impl HostFacts for NetHost {
+            fn markers(&self) -> Vec<(HostValue, String)> {
+                vec![
+                    (HostValue::Gateway, "192.168.1.1".into()),
+                    (HostValue::Ip, "192.168.1.2".into()),
+                    (HostValue::DnsServer, "2001:db8::1".into()),
+                ]
+            }
+            fn root_disk_bytes(&self) -> Option<u64> {
+                None
+            }
+        }
+        let p = profile();
+        let benign = format!(
+            "{}inet 192.168.1.10/24\nroute 192.168.1.25\nnameserver 2001:db8::10\n",
+            clean_output(&p)
+        );
+        let report = analyze(&p, &benign, &NetHost);
+        assert!(report.ok(), "prefix match must not false-positive: {:?}", report.findings);
+
+        let leaked = format!(
+            "{}inet 192.168.1.10/24\ndefault via 192.168.1.1 dev eth0\nnameserver 2001:db8::1\n",
+            clean_output(&p)
+        );
+        let mut report = analyze(&p, &leaked, &NetHost);
+        report.findings.sort();
+        assert_eq!(
+            report.findings,
+            vec![
+                Finding::HostValue {
+                    what: HostValue::DnsServer,
+                    value: "2001:db8::1".into(),
+                },
+                Finding::HostValue {
+                    what: HostValue::Gateway,
+                    value: "192.168.1.1".into(),
+                },
+            ]
+        );
     }
 }

@@ -1,4 +1,4 @@
-/* Host memory, CPU, and disk pressure store with T3 Code dismissal semantics.
+/* Host memory, CPU, and disk pressure store with snooze/dismissal semantics.
    Polls `host_pressure` every 15 s strictly while the main window is visible
    (`!document.hidden`), pausing when hidden and refreshing on `visibilitychange`. */
 import { useSyncExternalStore } from 'react'

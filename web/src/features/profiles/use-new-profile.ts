@@ -10,7 +10,7 @@ import {
 import { t } from '~/shared/i18n'
 import { refreshProfiles } from '~/shared/profiles-store'
 import {
-  buildSshExitInput, emptySshExitForm, isExpiredKeyPick, isSshExitFormValid, withoutKeyPick, type SshExitFormState,
+  buildSshExitInput, clearSshHostKeyTrust, emptySshExitForm, isExpiredKeyPick, isSshExitFormValid, withoutKeyPick, type SshExitFormState,
 } from '~/shared/ssh-exit-form'
 import { readStored, STORAGE_KEYS } from '~/shared/storage'
 import { showError } from '~/shared/ui/error-toast'
@@ -225,10 +225,12 @@ export function useNewProfileForm(
 
   const hasGocryptfs = (id: string) => src.servers.find(s => s.id === id)?.health.facts?.gocryptfs === true
   const changePlace = (next: Place) => {
+    if (next !== place) { setSshForm(clearSshHostKeyTrust); setProxyError('') }
     setPlace(next); setDirectHostOptIn(false); setActiveTemplateId(null)
     if (next === 'server' && !hasGocryptfs(src.server)) setEncryptDisk(false)
   }
   const changeServer = (nextId: string) => {
+    if (nextId !== src.server) { setSshForm(clearSshHostKeyTrust); setProxyError('') }
     src.setServer(nextId); setDirectHostOptIn(false); setActiveTemplateId(null)
     if (!hasGocryptfs(nextId)) setEncryptDisk(false)
   }
@@ -236,12 +238,10 @@ export function useNewProfileForm(
   return {
     name, setName, suggestedName, creating, creatingMode, committing, setCommitting, creatingRef, setCreatingMode, place, changePlace, changeServer,
     folder, setFolder, exitChoice, setExitChoice, proxyLine, setProxyLine, proxyProtocol, setProxyProtocol,
-    proxyError, setProxyError,
-    pickedWg, setPickedWg, sshForm, setSshForm, customResources, setCustomResources,
+    proxyError, setProxyError, pickedWg, setPickedWg, sshForm, setSshForm, customResources, setCustomResources,
     hardwareOpen, setHardwareOpen, modulesOpen, setModulesOpen, agentsEnabled, setAgentsEnabled,
     browserEnabled, setBrowserEnabled, browserOs, setBrowserOs,
-    browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled,
-    vaultEnabled, setVaultEnabled,
+    browserMatchDevice, setBrowserMatchDevice, personaEnabled, setPersonaEnabled, vaultEnabled, setVaultEnabled,
     cpuKey, setCpuKey, encryptDisk, setEncryptDisk, directHostOptIn, setDirectHostOptIn, activePreset, setActivePreset,
     serverError: serverError?.server === src.server ? serverError.message : '', setServerError,
     activeTemplateId, setActiveTemplateId, copyingProfile, setCopyingProfile, openSeq, sessionRef, applyDraft,

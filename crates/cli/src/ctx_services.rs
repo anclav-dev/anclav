@@ -13,7 +13,7 @@ use anclav_reach::ThroughExit;
 use anclav_release::HttpHarnessDownloader;
 use anclav_remote::{SshEntryTunnel, SshRemote};
 use anclav_runtime_krun::HostLimits;
-use anclav_ssh::Login;
+use anclav_ssh::{Login, SshUserData};
 use anclav_store_fs::{
     FsBundles, FsFolderStore, FsHarnessCache, FsImages, FsKeys, FsProfiles, FsProxyStore, FsServers,
     FsSnapshots, FsTemplateStore, HdiutilLocalCrypt, SystemDiff, Vault,
@@ -36,9 +36,10 @@ impl Ctx {
         }
     }
 
-    pub fn bundles(
-        &self,
-    ) -> ProfileBundleService<'_, FsProfiles, HostLimits, Vault, Runtime, FsProxyStore, FsBundles> {
+    pub fn ssh_user_data(&self) -> SshUserData<'_, Runtime, FsKeys> {
+        SshUserData { ssh: &self.ssh, runtime: &self.runtime, keys: &self.keys }
+    }
+    pub fn bundles(&self) -> ProfileBundleService<'_, FsProfiles, HostLimits, Vault, Runtime, FsProxyStore, FsBundles> {
         ProfileBundleService {
             profiles: &self.profiles,
             host: &self.host,
@@ -90,8 +91,9 @@ impl Ctx {
         self.browser()
     }
 
-    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore> {
+    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore, FsServers> {
         ReachService {
+            servers: &self.servers,
             store: &self.profiles,
             vault: &self.vault,
             exits: &ThroughExit,
@@ -150,25 +152,13 @@ impl Ctx {
     }
 
     pub fn harness_cache_service(&self) -> HarnessCacheService<'_, FsHarnessCache, HttpHarnessDownloader> {
-        HarnessCacheService {
-            cache: &self.harness_cache,
-            downloader: &self.harness_downloader,
-        }
+        HarnessCacheService { cache: &self.harness_cache, downloader: &self.harness_downloader }
     }
-
     pub fn journal(&self) -> JournalService<'_, FsProfiles, Runtime> {
-        JournalService {
-            store: &self.profiles,
-            journal: &self.runtime,
-        }
+        JournalService { store: &self.profiles, journal: &self.runtime }
     }
-
     pub fn review(&self) -> ReviewService<'_, FsProfiles, Runtime, SystemDiff> {
-        ReviewService {
-            store: &self.profiles,
-            runtime: &self.runtime,
-            diff: &SystemDiff,
-        }
+        ReviewService { store: &self.profiles, runtime: &self.runtime, diff: &SystemDiff }
     }
 
     pub fn endpoints(&self) -> EndpointService<'_, FsProfiles, FsImages, Runtime, Vault> {
@@ -268,11 +258,14 @@ impl Ctx {
         let provider = move |profile: &Profile| crate::host_build::plan_for_profile(&layout, profile);
         let tunnel = self.entry_tunnel();
         let machines = self.machines();
+        let bundles = self.bundles();
+        let ssh_user_data = self.ssh_user_data();
+        let apply_user_data = |pid: &ProfileId| bundles.apply_pending_user_data(pid, &ssh_user_data);
         crate::start::begin_start_source(self, id, start_source);
         let outcome = if restart {
-            machines.restart_with_log(id, &default_entry, &tunnel, Some(&provider), log)
+            machines.restart_with_user_data(id, &default_entry, &tunnel, Some(&provider), log, &apply_user_data)
         } else {
-            machines.start_with_log(id, &default_entry, &tunnel, Some(&provider), log)
+            machines.start_with_user_data(id, &default_entry, &tunnel, Some(&provider), log, &apply_user_data)
         };
         crate::start::finish_start_source(self, id, start_source, matches!(outcome, Ok(StartOutcome::Started { .. })));
         let outcome = outcome?;

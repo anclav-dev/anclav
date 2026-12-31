@@ -1,4 +1,4 @@
-/* The start screen (veil's, `web/src-tauri/start/`): the window's dark chrome,
+/* The start screen: the window's dark chrome,
    the wordmark large in the middle with a soft entrance, a quiet indeterminate
    loading bar, and one stable status line under it — smoothed across fast
    startup stages so the footer text never strobes or jumps before fading out. */

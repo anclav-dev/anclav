@@ -1,10 +1,10 @@
 /* The style entry. One way of styling: Tailwind utilities over the tokens in
-   `styles/t3.css` (the look) and `styles/design-tokens.css` (layers,
+   `styles/theme.css` (the look) and `styles/design-tokens.css` (layers,
    motion, shadows, dialog sizes). The rest is classes in the markup. */
 @layer theme, base, components, utilities;
 @import "tailwindcss";
 @import "./styles/fonts.css";
-@import "./styles/t3.css";
+@import "./styles/theme.css";
 @import "./styles/design-tokens.css";
 @import "./styles/appearance.css";
 /* The flat «anclav▪» wordmark. */
@@ -12,7 +12,7 @@
 /* The desktop app window: room for the macOS window buttons. */
 @import "./styles/desktop.css";
 
-/* A narrow window (veil's `narrow`): the sidebar becomes a menu behind a
+/* A narrow window (`narrow` variant): the sidebar becomes a menu behind a
    button in a strip at the top. The threshold is the frame grid's
    (`app/App.tsx`, `narrow:grid-cols-1`); the frame and the panel switch at the
    same width (`features/sidebar-rail` `NARROW_MAX_WIDTH`). */

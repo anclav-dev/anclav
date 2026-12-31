@@ -1,7 +1,7 @@
 //! Reading a project's tree from disk. The scanner keeps the tree it read: a full
 //! scan walks everything, a rescan only the paths a watcher named, so an edit costs
-//! a few `lstat` calls whatever the project's size. A file is hashed only when its
-//! size, mtime, ctime or inode changed (the cache survives restarts); the walk
+//! a few `lstat` calls whatever the project's size. Full scans reuse hashes when size,
+//! mode, mtime, ctime and inode match (the cache survives restarts). The walk
 //! lists the files first, then many are read at once (`scan_content`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +18,8 @@ use crate::tree::{Entry, Hash, Tree, parent, remove_under, take_under, take_unde
 
 #[path = "scan_content.rs"]
 mod content;
+use content::ToRead;
 pub use content::mtime_ns;
-use content::{ToRead, ctime_ns};
 
 const CHUNK: usize = 256 * 1024;
 const EXEC_BITS: u32 = 0o111;
@@ -31,6 +31,8 @@ pub struct Cached {
     #[serde(default)]
     ctime_ns: i64,
     ino: u64,
+    #[serde(default)]
+    mode: u32,
     hash: Hash,
     held: bool,
 }
@@ -152,6 +154,9 @@ impl Scanner {
     pub(crate) fn unreadable(&self) -> bool {
         self.seen != Folder::Same || self.errors.len() != self.external_links.len()
     }
+    pub(crate) fn external_link_count(&self) -> usize {
+        self.external_links.len()
+    }
     pub fn errors(&self) -> &BTreeSet<String> {
         &self.errors
     }
@@ -170,6 +175,11 @@ impl Scanner {
     /// Reads again only `paths` (and everything under those that are folders), as a
     /// watcher reported them; a path that is gone is removed with what was under it.
     pub fn rescan(&mut self, paths: &[String]) -> Changed {
+        // Same-size edits can share a timestamp. Trust explicit notices even
+        // when a parent notice subsumes the file in rescan_roots.
+        for path in paths {
+            self.cache.remove(path);
+        }
         self.replace(&self.rescan_roots(paths))
     }
 
@@ -366,9 +376,7 @@ impl Scanner {
         }
     }
 
-    /// Records a change this side just made (`None`: removed, with what was under
-    /// it), so the tree is right before a watcher reports it and the file is not
-    /// read again.
+    /// Records a change this side just made (`None` removes it and its children).
     pub fn record(&mut self, path: &str, entry: Option<&Entry>) {
         match entry {
             None => {
@@ -378,15 +386,7 @@ impl Scanner {
             Some(e) => {
                 self.tree.insert(path.to_owned(), e.clone());
                 if let (Some(hash), Ok(meta)) = (e.hash(), self.root.join(path).symlink_metadata()) {
-                    let c = Cached {
-                        size: meta.len(),
-                        mtime_ns: mtime_ns(&meta),
-                        ctime_ns: ctime_ns(&meta),
-                        ino: meta.ino(),
-                        hash,
-                        held: false,
-                    };
-                    self.cache.insert(path.to_owned(), c);
+                    self.cache.insert(path.to_owned(), Cached::new(&meta, hash, false));
                 }
             }
         }

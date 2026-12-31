@@ -13,7 +13,7 @@ use anclav_vmm_protocol::EnabledToolSpec;
 
 use super::{
     COMPUTER_TOOLS_FILE, HOST_BUILD_BIN_NAME, HOST_BUILD_PATH_FILE, HOST_TOOLS_BIN_REL,
-    HOST_TOOLS_MCP_BIN_NAME, LOCAL_BIN_REL, read_regular_bounded, validated_tools,
+    HOST_TOOLS_MCP_BIN_NAME, LEGACY_HOST_TOOLS_BIN_REL, LOCAL_BIN_REL, read_regular_bounded, validated_tools,
 };
 
 pub(super) const HOST_BUILD_MARKER: &str = "# anclav-direct-host-build";
@@ -45,7 +45,7 @@ impl Drop for DirectToolsGuard {
 }
 
 /// Syncs `<run_dir>/computer-tools.json`, tagged `~/.local/bin/{host-build,host-tools-mcp}`
-/// shims, and `~/.local/share/anclav/host-tools/bin/<tool>` launchers.
+/// shims, and `~/.local/share/dev-tools/bin/<tool>` launchers.
 /// When `bridge_enabled` is true with 0 individual tools, per-tool launchers are
 /// removed while `host-tools-mcp` and `host-build` stay active for `request_computer_tool`.
 pub fn sync_direct_tools(
@@ -55,6 +55,7 @@ pub fn sync_direct_tools(
     tools: &[String],
     bridge_enabled: bool,
 ) -> Result<(), String> {
+    cleanup_legacy_launchers(home);
     let valid = validated_tools(tools);
     if fs::symlink_metadata(run_dir).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("refusing symlinked run directory".to_owned());
@@ -100,6 +101,7 @@ pub fn sync_direct_tools(
 /// Removes launchers, tagged shims, `<run_dir>/computer-tools.json`, and
 /// `<run_dir>/host-build.path`. Never removes untagged user binaries.
 pub fn cleanup_direct_tools(home: &Path, run_dir: &Path) {
+    cleanup_legacy_launchers(home);
     let launchers = home.join(HOST_TOOLS_BIN_REL);
     let _ = remove_dir_if_present(&launchers);
     if let Some(parent) = launchers.parent() {
@@ -110,6 +112,17 @@ pub fn cleanup_direct_tools(home: &Path, run_dir: &Path) {
     remove_tagged_shim(&local_bin.join(HOST_TOOLS_MCP_BIN_NAME), HOST_TOOLS_MCP_MARKER);
     let _ = remove_if_present(&run_dir.join(COMPUTER_TOOLS_FILE));
     let _ = remove_if_present(&run_dir.join(HOST_BUILD_PATH_FILE));
+}
+
+fn cleanup_legacy_launchers(home: &Path) {
+    let legacy = home.join(LEGACY_HOST_TOOLS_BIN_REL);
+    let _ = remove_dir_if_present(&legacy);
+    if let Some(parent) = legacy.parent() {
+        let _ = fs::remove_dir(parent);
+        if let Some(grandparent) = parent.parent() {
+            let _ = fs::remove_dir(grandparent);
+        }
+    }
 }
 
 /// Applies enabled tool names to shims, launchers, `computer-tools.json`, and

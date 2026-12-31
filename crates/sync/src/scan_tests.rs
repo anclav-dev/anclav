@@ -160,6 +160,67 @@ fn rescan_does_not_traverse_through_symlink_ancestors() {
 }
 
 #[test]
+fn permission_changes_in_the_same_clock_tick_invalidate_the_hash_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("draft");
+    fs::write(&file, "original").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    // Simulate chmod and the initial write sharing a filesystem timestamp.
+    let cached = scanner.cache.get_mut("draft").unwrap();
+    cached.ctime_ns = content::ctime_ns(&file.metadata().unwrap());
+    cached.hash = Hash([9; 32]);
+    scanner.scan();
+    if fs::File::open(&file).is_ok() {
+        // Privileged readers must still discard the stale hash.
+        assert_eq!(
+            scanner.tree()["draft"].hash(),
+            Some(Hash(*blake3::hash(b"original").as_bytes()))
+        );
+    } else {
+        assert!(scanner.errors().contains("draft"));
+        assert!(!scanner.tree().contains_key("draft"));
+    }
+}
+
+#[test]
+fn old_cache_entries_without_a_mode_load_but_are_rehashed() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("draft"), "original").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    let expected = scanner.tree()["draft"].clone();
+    scanner.cache.get_mut("draft").unwrap().hash = Hash([9; 32]);
+    let mut old = serde_json::to_value(scanner.cache()).unwrap();
+    old["draft"].as_object_mut().unwrap().remove("mode").unwrap();
+    scanner.set_cache(serde_json::from_value(old).unwrap());
+    scanner.scan();
+    assert_eq!(scanner.tree()["draft"], expected);
+}
+
+#[test]
+fn a_watcher_notice_overrides_matching_metadata_even_under_a_reported_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("src")).unwrap();
+    let file = dir.path().join("src/draft");
+    fs::write(&file, "old").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), Rules::default());
+    scanner.scan();
+    fs::write(&file, "new").unwrap();
+    let meta = file.metadata().unwrap();
+    let cached = scanner.cache.get_mut("src/draft").unwrap();
+    cached.mtime_ns = mtime_ns(&meta);
+    cached.ctime_ns = content::ctime_ns(&meta);
+    let changed = scanner.rescan(&["src".into(), "src/draft".into()]);
+    assert!(changed.contains("src/draft"));
+    assert_eq!(
+        scanner.tree()["src/draft"].hash(),
+        Some(Hash(*blake3::hash(b"new").as_bytes()))
+    );
+}
+
+#[test]
 fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
     let s = Scanner::new(PathBuf::new(), Ignore::with(&[]), Rules::default());
     let mut paths = [
@@ -175,4 +236,52 @@ fn rescan_skips_descendants_even_when_a_sibling_sorts_between_them() {
     assert_eq!(s.rescan_roots(&paths), ["src", "src.rs", "src2/lib.rs"]);
     paths.push(String::new());
     assert_eq!(s.rescan_roots(&paths), [""]);
+}
+
+#[test]
+fn binary_files_are_held_for_exact_markers_across_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = crate::PRIVATE_KEY_MARKER;
+    let rules = Rules {
+        markers: vec![String::new(), "/home/alice".into(), marker.into()],
+        ..Rules::default()
+    };
+    // Put two bytes of the marker at the end of the first read.
+    let first_read = CHUNK + rules.longest_marker() - 1;
+    let mut bytes = vec![0xff; first_read - 2];
+    bytes.extend_from_slice(marker.as_bytes());
+    fs::write(dir.path().join("key"), &bytes).unwrap();
+    bytes.pop();
+    fs::write(dir.path().join("partial"), &bytes).unwrap();
+    fs::write(dir.path().join("path"), b"/home/alice\0\xff").unwrap();
+    let mut scanner = Scanner::new(dir.path().to_owned(), Ignore::default(), rules);
+    scanner.scan();
+    assert_eq!(scanner.held(), &BTreeSet::from(["key".into(), "path".into()]));
+    assert_eq!(keys(&scanner), ["partial"]);
+}
+
+#[test]
+fn marker_search_matches_byte_windows_on_binary_inputs() {
+    let rules = Rules {
+        markers: vec![String::new(), "aab".into(), "путь".into(), "longer marker".into()],
+        ..Rules::default()
+    };
+    let mut seed = 1729_u32;
+    for len in 0..512 {
+        let mut data = vec![0; len];
+        for byte in &mut data {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *byte = seed.to_be_bytes()[0];
+        }
+        let marker = rules.markers[len % rules.markers.len()].as_bytes();
+        if len >= marker.len() && len % 3 != 0 {
+            let start = (len - marker.len()) / (len % 2 + 1);
+            data[start..start + marker.len()].copy_from_slice(marker);
+        }
+        let expected = rules
+            .markers
+            .iter()
+            .any(|m| !m.is_empty() && data.windows(m.len()).any(|window| window == m.as_bytes()));
+        assert_eq!(rules.holds(&data), expected, "length {len}");
+    }
 }

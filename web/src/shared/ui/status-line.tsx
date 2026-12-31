@@ -1,7 +1,7 @@
 /* One status line: «dot · word · detail».
 
    Instead of an icon, a banner and a raw error that said the same thing
-   three times. The look is T3's status line (`statusDotNode` + `headline ·
+   three times. Compact status line (`statusDotNode` + `headline ·
    detail`, `text-xs text-muted-foreground`). Words and colour — from
    `shared/lib/tone`; the raw error text does not go here but under a collapsed
    «Details» (`Fold`). An action (for example, «Check again») stands in the

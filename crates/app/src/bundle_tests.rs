@@ -68,7 +68,7 @@ impl ProfileBundlePort for FakeBundlePort {
         Ok(stored.manifest.clone())
     }
 
-    fn unpack_bundle(&self, _in_path: &Path, passphrase: &str) -> PortResult<UnpackedBundle> {
+    fn unpack_bundle(&self, _in_path: &Path, passphrase: &str, _: u64) -> PortResult<UnpackedBundle> {
         let guard = self.stored.borrow();
         let stored = guard
             .as_ref()
@@ -84,6 +84,7 @@ impl ProfileBundlePort for FakeBundlePort {
                 let len = d.len() as u64;
                 StagedDisk::new(d, len)
             }),
+            user_data: None,
         })
     }
 
@@ -157,8 +158,8 @@ fn export_refuses_running_machine_only_when_disk_is_included() {
             Path::new("/tmp/out.anclav"),
             "correct-horse-battery",
             BundleExportOptions {
-                include_secrets: true,
-                include_disk: true,
+                disk_mode: BundleDiskMode::FullDisk,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -171,10 +172,7 @@ fn export_refuses_running_machine_only_when_disk_is_included() {
             &p.id,
             Path::new("/tmp/out.anclav"),
             "correct-horse-battery",
-            BundleExportOptions {
-                include_secrets: true,
-                include_disk: false,
-            },
+            BundleExportOptions::default(),
             "0.1.0",
         )
         .unwrap();
@@ -230,8 +228,8 @@ fn export_resolves_saved_proxy_and_import_creates_fresh_profile_and_deduplicates
             Path::new("/tmp/client.anclav"),
             "strong-passphrase",
             BundleExportOptions {
-                include_secrets: true,
-                include_disk: true,
+                disk_mode: BundleDiskMode::FullDisk,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -307,8 +305,8 @@ fn failed_disk_commit_rolls_back_profile_and_vault_secrets() {
             Path::new("/tmp/rb.anclav"),
             "strong-passphrase",
             BundleExportOptions {
-                include_secrets: true,
-                include_disk: true,
+                disk_mode: BundleDiskMode::FullDisk,
+                ..BundleExportOptions::default()
             },
             "0.1.0",
         )
@@ -361,11 +359,9 @@ fn export_prunes_stale_exit_and_entry_secrets_from_vault() {
     let vid = loaded.vault_id.clone().unwrap();
     let stale_key =
         anclav_domain::WgKey::try_from("yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=".to_owned()).unwrap();
-    let stale_exit = ExitSecrets {
-        proxy_password: Some("stale-old-pw".into()),
-        wg_private_key: Some(stale_key),
-        ..ExitSecrets::default()
-    };
+    let mut stale_exit = ExitSecrets::default();
+    stale_exit.proxy_password = Some("stale-old-pw".into());
+    stale_exit.wg_private_key = Some(stale_key);
     SecretVault::set(
         &h.vault,
         &vid,
@@ -383,10 +379,7 @@ fn export_prunes_stale_exit_and_entry_secrets_from_vault() {
             &p.id,
             Path::new("/tmp/clean.anclav"),
             "strong-passphrase",
-            BundleExportOptions {
-                include_secrets: true,
-                include_disk: false,
-            },
+            BundleExportOptions::default(),
             "0.1.0",
         )
         .unwrap();

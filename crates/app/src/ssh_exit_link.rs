@@ -26,7 +26,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             let PublicExit::Ssh(ssh) = &profile.exit else {
                 continue;
             };
-            if ssh.server.is_some() {
+            if ssh.server.is_some() || ssh.jump.is_some() {
                 continue;
             }
             let fingerprint = ssh.fingerprint();
@@ -37,6 +37,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
             update(self.profiles, &profile.id, |p| {
                 if let PublicExit::Ssh(ssh) = &mut p.exit
                     && ssh.server.is_none()
+                    && ssh.jump.is_none()
                 {
                     ssh.server = Some(id.clone());
                 }
@@ -48,12 +49,26 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
     }
 }
 
+/// Canonicalizes a host for comparison: IPv6 literals are compressed to RFC 5952
+/// form, IPv4-mapped IPv6 (`::ffff:a.b.c.d`) collapses to canonical IPv4, and
+/// DNS names are lowercased. Handles legacy saved non-canonical entries.
+fn canonical_host(host: &str) -> String {
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => v6
+            .to_ipv4_mapped()
+            .map_or(std::net::IpAddr::V6(v6), std::net::IpAddr::V4)
+            .to_string(),
+        Ok(std::net::IpAddr::V4(v4)) => v4.to_string(),
+        Err(_) => host.to_ascii_lowercase(),
+    }
+}
+
 /// The kept servers at `host`:`port`.
 fn kept_at<'a>(servers: &'a [Server], host: &str, port: u16) -> impl Iterator<Item = &'a Server> {
-    let host = host.to_owned();
+    let host = canonical_host(host);
     servers
         .iter()
-        .filter(move |s| s.host.as_str().eq_ignore_ascii_case(&host) && s.port.get() == port)
+        .filter(move |s| canonical_host(s.host.as_str()) == host && s.port.get() == port)
 }
 
 /// The kept server an SSH exit to `host`:`port` goes to: one whose pinned
@@ -77,6 +92,20 @@ pub fn kept_for<'a>(
 /// address is never dialed from this computer (the server's own check is).
 pub fn routed_at<'a>(servers: &'a [Server], host: &str, port: u16) -> Option<&'a Server> {
     kept_at(servers, host, port).find(|s| s.routed())
+}
+
+/// A standalone jump is dialled directly. Its address may have acquired a
+/// mandatory route after this profile was saved or imported.
+pub(crate) fn requires_server_route(exit: &PublicExit, servers: &dyn ServerStore) -> Result<bool, AppError> {
+    let PublicExit::Ssh(ssh) = exit else {
+        return Ok(false);
+    };
+    if ssh.server.is_some() {
+        return Ok(true);
+    }
+    let Some(jump) = &ssh.jump else { return Ok(false) };
+    let all = servers.list().step("check the SSH jump host's current route")?;
+    Ok(routed_at(&all, &jump.host, jump.port).is_some())
 }
 
 #[cfg(test)]
@@ -103,6 +132,7 @@ mod tests {
             host_key: HOST_KEY.into(),
             names: ProxyNames::Proxy,
             has_passphrase: false,
+            jump: None,
             server: None,
         }))
     }
@@ -129,6 +159,20 @@ mod tests {
             .unwrap();
         elsewhere.exit = ssh_to("other.example.com");
         store.save(&elsewhere).unwrap();
+        let mut via = profiles.create("Via", &mut StdRng::seed_from_u64(3)).unwrap();
+        via.exit = ssh_to("box.example.com");
+        if let (PublicExit::Ssh(target), PublicExit::Ssh(jump)) =
+            (&mut via.exit, ssh_to("bastion.example.com"))
+        {
+            target.jump = Some(Box::new(anclav_domain::PublicSshJumpHost {
+                host: jump.host,
+                port: jump.port,
+                user: jump.user,
+                host_key: jump.host_key,
+                has_passphrase: jump.has_passphrase,
+            }));
+        }
+        store.save(&via).unwrap();
         let (remote, vault) = (FakeRemote::default(), FakeSecrets::default());
         let svc = ServersService {
             profiles: &store,
@@ -139,6 +183,7 @@ mod tests {
         assert_eq!(svc.link_ssh_exits().unwrap(), 1);
         let linked = store.load(&to_box.id).unwrap().unwrap();
         assert!(matches!(&linked.exit, PublicExit::Ssh(s) if s.server.as_ref() == Some(&kept.id)));
+        assert_eq!(store.load(&via.id).unwrap().unwrap().exit, via.exit);
         let other = store.load(&elsewhere.id).unwrap().unwrap();
         assert!(matches!(&other.exit, PublicExit::Ssh(s) if s.server.is_none()));
         assert_eq!(svc.link_ssh_exits().unwrap(), 0, "once is enough");
@@ -179,5 +224,36 @@ mod tests {
         );
         assert!(routed_at(&[direct], "box.example.com", 22).is_none());
         assert!(kept_for(&servers, "box.example.com", 2222, None, none).is_none());
+    }
+
+    #[test]
+    fn routed_at_matches_non_canonical_ipv6_and_ipv4_mapped_literals() {
+        let mk = |id: &str, host: &str| {
+            let mut srv = Server::new(
+                ServerId::try_from(id).unwrap(),
+                ServerName::try_from(id).unwrap(),
+                ServerHost::try_from(host).unwrap(),
+                SSH_PORT,
+                ServerUser::try_from("me").unwrap(),
+                ServerKey::Own(KeyName::try_from("id_ed25519").unwrap()),
+            );
+            srv.route = "socks5://127.0.0.1:1080"
+                .parse::<anclav_domain::Exit>()
+                .unwrap()
+                .split()
+                .0;
+            srv
+        };
+        let v6 = mk("00000000000000a6", "2001:db8::1");
+        let v4 = mk("00000000000000b4", "198.51.100.10");
+        let servers = [v6.clone(), v4.clone()];
+        assert_eq!(
+            routed_at(&servers, "2001:0db8::1", 22).map(|s| &s.id),
+            Some(&v6.id)
+        );
+        assert_eq!(
+            routed_at(&servers, "::ffff:198.51.100.10", 22).map(|s| &s.id),
+            Some(&v4.id)
+        );
     }
 }

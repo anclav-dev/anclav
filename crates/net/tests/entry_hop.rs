@@ -159,31 +159,26 @@ impl TryClone for UnixStream {
     }
 }
 
-/// Echo target server that counts connections.
-fn start_target() -> (u16, Arc<AtomicUsize>) {
+/// The mock sends CONNECT success only after connecting to this listener.
+/// Inspect its queue directly so assertions never race a separate accept thread.
+fn start_target() -> (u16, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let h = Arc::clone(&hits);
-    std::thread::spawn(move || {
-        while let Ok((mut s, _)) = listener.accept() {
-            h.fetch_add(1, Ordering::SeqCst);
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 64];
-                if let Ok(n) = s.read(&mut buf) {
-                    let _ = s.write_all(&buf[..n]);
-                }
-            });
-        }
-    });
-    (port, hits)
+    listener.set_nonblocking(true).unwrap();
+    (listener.local_addr().unwrap().port(), listener)
+}
+
+fn assert_no_connection(listener: &TcpListener) {
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 #[tokio::test]
 async fn traffic_flows_entry_to_exit_to_target_and_killing_entry_fails_closed() {
     let mut entry_srv = MockSocks5::start(None);
     let exit_srv = MockSocks5::start(None);
-    let (target_port, target_hits) = start_target();
+    let (target_port, listener) = start_target();
 
     let entry = Entry::socks5(Proxy::new("127.0.0.1", entry_srv.port, None).unwrap());
     let exit = Exit::Socks5(Proxy::new("127.0.0.1", exit_srv.port, None).unwrap());
@@ -203,12 +198,12 @@ async fn traffic_flows_entry_to_exit_to_target_and_killing_entry_fails_closed() 
         exit_srv.hits.load(Ordering::SeqCst) >= 2,
         "probe + connect hit exit"
     );
-    assert_eq!(target_hits.load(Ordering::SeqCst), 1, "target reached via chain");
+    drop(listener.accept().unwrap());
+    assert_no_connection(&listener);
 
     // 2. Kill the entry hop: MUST fail closed with EntryUnreachable and ZERO direct hits to exit or target!
     entry_srv.kill();
     let exit_before = exit_srv.hits.load(Ordering::SeqCst);
-    let target_before = target_hits.load(Ordering::SeqCst);
 
     let failed = reach_via(&entry, &exit, std::slice::from_ref(&target)).await;
     assert!(
@@ -221,11 +216,7 @@ async fn traffic_flows_entry_to_exit_to_target_and_killing_entry_fails_closed() 
         exit_before,
         "exit must receive ZERO direct connections when entry is down"
     );
-    assert_eq!(
-        target_hits.load(Ordering::SeqCst),
-        target_before,
-        "target must receive ZERO direct connections when entry is down"
-    );
+    assert_no_connection(&listener);
 }
 
 #[tokio::test]
@@ -305,7 +296,7 @@ async fn unix_socks5_entry_chains_and_fails_closed_when_socket_removed() {
     });
 
     let exit_srv = MockSocks5::start(None);
-    let (target_port, target_hits) = start_target();
+    let (target_port, listener) = start_target();
     let entry = Entry::UnixSocks5 {
         socket: sock_path.clone(),
         server: Vec::new(),
@@ -318,7 +309,8 @@ async fn unix_socks5_entry_chains_and_fails_closed_when_socket_removed() {
 
     let ok = reach_via(&entry, &exit, std::slice::from_ref(&target)).await;
     assert_eq!(ok, vec![Reached::Open]);
-    assert_eq!(target_hits.load(Ordering::SeqCst), 1);
+    drop(listener.accept().unwrap());
+    assert_no_connection(&listener);
 
     // Stop SSH socket and remove it -> EntrySshDown, zero direct connections.
     stop.store(true, Ordering::Release);
@@ -331,6 +323,7 @@ async fn unix_socks5_entry_chains_and_fails_closed_when_socket_removed() {
         failed[0]
     );
     assert_eq!(exit_srv.hits.load(Ordering::SeqCst), exit_before);
+    assert_no_connection(&listener);
 }
 
 #[test]

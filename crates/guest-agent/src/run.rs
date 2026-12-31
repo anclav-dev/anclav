@@ -160,6 +160,9 @@ fn start_browser(
     activity: &Arc<Activity>,
     with_tabs: bool,
 ) -> Option<Arc<browser::Browser>> {
+    if !crate::browser_layer::has_layer() {
+        return None;
+    }
     let to_host = tell(writer, |state| GuestMessage::Browser { state });
     let in_use = Arc::clone(activity);
     let report: browser::Report = Arc::new(move |state| {

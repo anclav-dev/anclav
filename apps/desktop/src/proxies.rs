@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::AppHandle;
 use anclav_app::{AppError, BulkImportItem, SaveProxyInput};
 use anclav_domain::{
     Credentials, Exit, Proxy, ProxyId, ProxyKey, ProxyKind, ProxyLine, ProxyNames, PublicExit,
@@ -10,7 +11,6 @@ use anclav_domain::{
 use anclav_reach::ThroughExit;
 use rand::rng;
 use tauri::Emitter;
-use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
@@ -62,17 +62,7 @@ pub async fn save_proxy(app: AppHandle, input: SaveProxyCommandInput) -> Command
             None => lib.save_or_find(req, &mut rng())?.0,
         };
         let profiles = shared.core.profile_service().list()?;
-        let affected_profiles: Vec<_> = profiles
-            .iter()
-            .filter(|p| matches!(&p.exit, PublicExit::Saved { id } if id == &saved.id))
-            .collect();
-        if !affected_profiles.is_empty() {
-            let affected: Vec<String> = affected_profiles.iter().map(|p| p.id.to_string()).collect();
-            shared.machines.publish(app, &shared.core, &Scope::Only(affected));
-            for profile in affected_profiles {
-                crate::reach::refresh(app, &profile.id);
-            }
-        }
+        notify_updated_proxies(app, shared, &profiles, std::slice::from_ref(&saved.id));
         Ok(saved_view(&saved, &profiles))
     })
     .await
@@ -144,6 +134,7 @@ pub async fn check_proxies(
                         crate::window::MAIN,
                         PROXY_CHECK_EVENT,
                         ProxyCheckEvent {
+                            run_id: None,
                             id: id.to_string(),
                             check: ProxyCheckView::from(&check),
                         },
@@ -216,6 +207,7 @@ pub async fn check_proxy_list(
     app: AppHandle,
     text: String,
     default_kind: String,
+    run_id: Option<u32>,
 ) -> CommandResult<Vec<ProxyCheckEvent>> {
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
@@ -255,6 +247,7 @@ pub async fn check_proxy_list(
                     crate::window::MAIN,
                     PROXY_CHECK_EVENT,
                     ProxyCheckEvent {
+                        run_id,
                         id,
                         check: ProxyCheckView::from(&check),
                     },
@@ -264,6 +257,7 @@ pub async fn check_proxy_list(
         Ok(results
             .into_iter()
             .map(|(id, check)| ProxyCheckEvent {
+                run_id,
                 id,
                 check: ProxyCheckView::from(&check),
             })
@@ -279,8 +273,9 @@ pub async fn import_proxy_list(
     default_kind: String,
     only_keys: Option<Vec<String>>,
     checks: Option<HashMap<String, ProxyCheckInput>>,
+    replace_passwords: Option<bool>,
 ) -> CommandResult<BulkImportResultView> {
-    off_main::run(app, move |_, shared| {
+    off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
         let kind = parse_kind(&default_kind)?;
         let parsed = ProxyLine::parse_many(&text, kind);
@@ -310,14 +305,44 @@ pub async fn import_proxy_list(
                 last_check: checks.remove(&key).map(ProxyCheckInput::into_domain),
             });
         }
-        let report = shared.core.proxy_library().bulk_import(items, &mut rng())?;
+        let report =
+            shared
+                .core
+                .proxy_library()
+                .import_list(items, replace_passwords.unwrap_or(false), &mut rng())?;
         let profiles = shared.core.profile_service().list()?;
+        let updated_ids: Vec<ProxyId> = report.updated.iter().map(|p| p.id.clone()).collect();
+        notify_updated_proxies(app, shared, &profiles, &updated_ids);
         Ok(BulkImportResultView {
+            updated: report.updated.iter().map(|p| saved_view(p, &profiles)).collect(),
             added: report.added.iter().map(|p| saved_view(p, &profiles)).collect(),
             skipped_duplicates: report.skipped_duplicates,
         })
     })
     .await
+}
+
+fn notify_updated_proxies(
+    app: &AppHandle,
+    shared: &crate::Shared,
+    profiles: &[anclav_domain::Profile],
+    proxy_ids: &[ProxyId],
+) {
+    if proxy_ids.is_empty() {
+        return;
+    }
+    let affected_profiles: Vec<_> = profiles
+        .iter()
+        .filter(|p| matches!(&p.exit, PublicExit::Saved { id } if proxy_ids.contains(id)))
+        .collect();
+    if affected_profiles.is_empty() {
+        return;
+    }
+    let affected: Vec<String> = affected_profiles.iter().map(|p| p.id.to_string()).collect();
+    shared.machines.publish(app, &shared.core, &Scope::Only(affected));
+    for profile in affected_profiles {
+        crate::reach::refresh(app, &profile.id);
+    }
 }
 
 /// Probes whether a pasted proxy line speaks SOCKS5 or HTTP CONNECT strictly

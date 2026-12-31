@@ -2,6 +2,7 @@
 //! (`Exit::Ssh`, ADR 0034). Saved private keys and passphrases are resolved
 //! inside Rust and never returned to the `WebView`.
 
+use crate::AppHandle;
 use anclav_app::{AppError, ExitFor, ExitKey, ProbeFrom, keyscan_on_server, ssh_exit_probe_from};
 use anclav_domain::{
     DEFAULT_SSH_PORT, Exit, Location, ProxyNames, PublicSshExit, Server, ServerHost, SshExit, SshExitError,
@@ -9,7 +10,6 @@ use anclav_domain::{
 };
 use anclav_net::SshTunnelError;
 use serde::Serialize;
-use crate::AppHandle;
 
 use crate::core::Core;
 use crate::dialogs;
@@ -19,6 +19,11 @@ use crate::off_main;
 use crate::servers::server_id;
 use crate::ssh_exit_files::{read_pinned_server_host_key, read_ssh_private_key_file};
 use crate::views::ExitView;
+
+#[path = "ssh_exit_jump.rs"]
+mod jump;
+pub use jump::JumpInput;
+use jump::resolve_jump;
 
 /// Public SSH proxy exit metadata serialized inside [`ExitView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -31,16 +36,11 @@ pub struct SshExitView {
     pub fingerprint: String,
     pub names: &'static str,
     pub has_passphrase: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jump: Option<jump::JumpView>,
 }
 
-/// Host key returned by [`probe_ssh_exit_host_key`] for explicit TOFU confirmation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProbedSshHostKeyView {
-    pub key_type: String,
-    pub host_key: String,
-    pub fingerprint: String,
-}
+pub use jump::ProbedSshHostKeyView;
 
 /// A private key picked from a file: the token a save sends for it, and the
 /// file's name to show. The key itself stays in Rust (`ssh_key_picks`).
@@ -71,6 +71,19 @@ const fn names_str(names: ProxyNames) -> &'static str {
     }
 }
 
+fn ssh_view(ssh: &PublicSshExit) -> SshExitView {
+    SshExitView {
+        host: ssh.host.clone(),
+        port: ssh.port,
+        user: ssh.user.clone(),
+        host_key: ssh.host_key.clone(),
+        fingerprint: ssh.fingerprint(),
+        names: names_str(ssh.names),
+        has_passphrase: ssh.has_passphrase,
+        jump: ssh.jump.as_deref().map(jump::JumpView::from),
+    }
+}
+
 pub(crate) fn exit_view(ssh: &PublicSshExit) -> ExitView {
     let names = names_str(ssh.names);
     ExitView {
@@ -78,21 +91,14 @@ pub(crate) fn exit_view(ssh: &PublicSshExit) -> ExitView {
         endpoint: Some(ssh.endpoint_label()),
         user: Some(ssh.user.clone()),
         names: Some(names),
-        ssh: Some(SshExitView {
-            host: ssh.host.clone(),
-            port: ssh.port,
-            user: ssh.user.clone(),
-            host_key: ssh.host_key.clone(),
-            fingerprint: ssh.fingerprint(),
-            names,
-            has_passphrase: ssh.has_passphrase,
-        }),
+        ssh: Some(ssh_view(ssh)),
         ..ExitView::default()
     }
 }
 
 const fn ssh_exit_why(err: &SshExitError) -> &'static str {
     match err {
+        SshExitError::InvalidJump => "jump",
         SshExitError::InvalidHost => "host",
         SshExitError::InvalidPort => "port",
         SshExitError::InvalidUser => "user",
@@ -172,6 +178,9 @@ fn resolve_ssh_exit_with(
     current: &Exit,
     exit_key: ExitKeyMaker<'_>,
 ) -> CommandResult<Exit> {
+    if input.jump.is_some() && input.from_server_id.is_some() {
+        return Err(SshExitError::InvalidJump.into());
+    }
     let server = match non_empty(input.from_server_id.as_ref()) {
         Some(id) => {
             let core = core.ok_or_else(|| CommandError::internal("fromServerId requires core context"))?;
@@ -247,7 +256,12 @@ fn resolve_ssh_exit_with(
     };
     // The kept server it goes to (picked, or at its address): its own route
     // is then used to reach it, never this computer's address.
-    let ssh = SshExit::new(host, port, &user, &host_key, names, private_key, passphrase)?;
+    let mut ssh = SshExit::new(host, port, &user, &host_key, names, private_key, passphrase)?;
+    if let Some(input) = &input.jump {
+        ssh.jump = Some(resolve_jump(core, input, current)?);
+        ssh.validate()?;
+        return Ok(Exit::Ssh(Box::new(ssh)));
+    }
     let kept = match (&server, core) {
         (Some(srv), _) if srv.host.as_str().eq_ignore_ascii_case(host) && srv.port.get() == port => {
             Some(srv.id.clone())
@@ -282,10 +296,8 @@ fn server_prefill(core: &Core, id: &str) -> CommandResult<ServerSshPrefillView> 
     })
 }
 
-/// Probes an SSH server's public host key via `ssh-keyscan` off the main thread,
-/// from where the exit's tunnel will connect: this computer, or the server the
-/// profile (`profile_id`, or a new one placed on `server_id`) runs on. Refused,
-/// as a start would be, while the profile's entry hop is on.
+/// Probe from the machine's location. A local jump uses the tunnel's pinned
+/// forward, never a direct keyscan. Entry hops preclude either kind of probe.
 #[tauri::command]
 pub async fn probe_ssh_exit_host_key(
     app: AppHandle,
@@ -293,6 +305,8 @@ pub async fn probe_ssh_exit_host_key(
     port: u16,
     profile_id: Option<String>,
     server_id: Option<String>,
+    jump: Option<JumpInput>,
+    supplied_key: Option<String>,
 ) -> CommandResult<ProbedSshHostKeyView> {
     off_main::run(app, move |_, shared| {
         let host = host.trim();
@@ -310,8 +324,17 @@ pub async fn probe_ssh_exit_host_key(
             crate::servers::server_id(&id).map(Location::Server)
         })?;
         let from = ssh_exit_probe_from(profile.as_ref(), &location, &core.settings()?.default_entry)?;
-        let probed = match from {
-            ProbeFrom::ThisComputer => {
+        let probed = match (from, jump.as_ref()) {
+            (ProbeFrom::ThisComputer, Some(input)) => {
+                core.prepare_secrets();
+                let saved = profile
+                    .as_ref()
+                    .map_or(Exit::None, |p| snapshot_ssh_exit(core, p));
+                let via = resolve_jump(Some(core), input, &saved)?;
+                anclav_net::probe_ssh_host_key_via(host, port, &via).map_err(probe_error)?
+            }
+            (ProbeFrom::Server(_), Some(_)) => return jump::supplied_key(supplied_key.as_deref()),
+            (ProbeFrom::ThisComputer, None) => {
                 // A kept server with a route is never dialed from this computer:
                 // its pinned key (from its own check) is the one to use.
                 let all = core.servers().list()?;
@@ -322,7 +345,8 @@ pub async fn probe_ssh_exit_host_key(
                 }
                 anclav_net::probe_ssh_host_key(host, port).map_err(probe_error)?
             }
-            ProbeFrom::Server(id) => {
+            (ProbeFrom::Server(id), None) => {
+                core.prepare_secrets();
                 let host = ServerHost::try_from(host).map_err(|e| CommandError::from(AppError::from(e)))?;
                 let out = keyscan_on_server(&core.servers, &core.vault, &*core.remote, &id, &host, port)?;
                 anclav_net::host_key_from_keyscan(&out).map_err(probe_error)?

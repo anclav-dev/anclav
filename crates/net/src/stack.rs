@@ -1,17 +1,16 @@
-//! The gateway the guest talks to: smoltcp answering as 10.0.2.2 (and 10.0.2.3 for
-//! DNS), accepting the guest's TCP connections to any address and carrying each
-//! through the exit, refusing what the policy forbids.
-//!
-//! A new connection's SYN is held until the exit has connected. Only then does a
-//! socket listen on exactly that destination and the SYN reach it, so the guest sees
-//! the outcome the way it would on a real network: a handshake, or a reset.
+//! The gateway the guest talks to: smoltcp answering as the configured gateway
+//! and DNS, carrying guest TCP connections through the exit and refusing what
+//! policy forbids. A new SYN is held until the exit connects, then a listener
+//! accepts it so the guest sees a normal handshake or reset.
 
 use std::hash::BuildHasher;
 use std::io;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use smoltcp::iface::{Config as IfaceConfig, Interface, PollResult, SocketHandle, SocketSet};
 use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant;
@@ -55,10 +54,14 @@ const TUNNEL_TICK: Duration = Duration::from_millis(250);
 #[path = "stack_open.rs"]
 mod open;
 
-/// QEMU's user network gives its gateway the MAC 52:55 followed by its IPv4 address.
-fn gateway_mac(gateway: Ipv4Addr) -> EthernetAddress {
-    let o = gateway.octets();
-    EthernetAddress([0x52, 0x55, o[0], o[1], o[2], o[3]])
+/// Locally-administered unicast MAC for the gateway, avoiding QEMU's `52:55` and `guest_mac`.
+pub(crate) fn gateway_mac(gateway: Ipv4Addr, guest_mac: EthernetAddress) -> EthernetAddress {
+    let octets = gateway.octets();
+    let digest = Sha256::digest([b'g', b'w', octets[0], octets[1], octets[2], octets[3]]);
+    let mut mac = [(digest[0] & 0xfe) | 0x02, digest[1], digest[2], digest[3], digest[4], digest[5]];
+    mac[0] ^= u8::from(mac[0] == 0x52 && matches!(mac[1], 0x54 | 0x55)) << 2;
+    mac[5] ^= u8::from(mac == guest_mac.0);
+    EthernetAddress(mac)
 }
 
 /// A seed for the stack's sequence numbers; std's hasher keys are random per process.
@@ -70,9 +73,7 @@ pub struct Stack {
     iface: Interface,
     dev: Queues,
     sockets: SocketSet<'static>,
-    /// The resolver's socket. Behind a packet exit, whose DNS goes through the
-    /// tunnel, it only gets the queries for blocked names, to refuse them (as from
-    /// whichever resolver the guest asked).
+    /// The resolver's socket (behind a packet exit, only blocked queries).
     dns: SocketHandle,
     blocked: Arc<Blocklist>,
     /// Servers on the host's side the profile opened (ADR 0016), at the gateway.
@@ -83,19 +84,16 @@ pub struct Stack {
     fake: FakeIps,
     exit: Arc<Exit>,
     entry: Arc<EntryRuntime>,
-    /// Where the guest's connections may end up (ADR 0035).
     guard: Guard,
     exit_label: String,
-    /// How the last connection through a stream exit went: whether the exit itself
-    /// works, for the machine's status. None before the first.
     exit_works: ExitHealth,
-    /// Fail-closed exit IP / country lock.
     pin: PinGuard,
+    ssh_reconnects: Option<Arc<AtomicU64>>,
+    seen_ssh_reconnects: u64,
     log: ConnLog,
     flows: Flows,
     opened_tx: mpsc::UnboundedSender<(Flow, Opened)>,
     wake: Arc<Notify>,
-    /// The agents' request journal (ADR 0025), when it is on.
     journal: Option<Arc<crate::intercept::Journal>>,
 }
 
@@ -117,7 +115,8 @@ impl Stack {
         wake: Arc<Notify>,
     ) -> io::Result<Self> {
         let mut dev = Queues::default();
-        let mut ic = IfaceConfig::new(HardwareAddress::Ethernet(gateway_mac(cfg.gateway)));
+        let gw_mac = gateway_mac(cfg.gateway, EthernetAddress(cfg.guest_mac));
+        let mut ic = IfaceConfig::new(HardwareAddress::Ethernet(gw_mac));
         ic.random_seed = random_seed();
         let mut iface = Interface::new(ic, &mut dev, Instant::now());
         iface.update_ip_addrs(|addrs| {
@@ -133,41 +132,25 @@ impl Stack {
             .map_err(|_| io::Error::other("route table full"))?;
 
         let mut sockets = SocketSet::new(Vec::new());
-        let filter = Filter {
-            guest_mac: cfg.guest_mac,
-            guest: cfg.guest,
-            gateway: cfg.gateway,
-            dns: cfg.dns,
-        };
+        let filter = Filter { guest_mac: cfg.guest_mac, guest: cfg.guest, gateway: cfg.gateway, dns: cfg.dns };
         let blocked = Arc::new(Blocklist::new(&cfg.blocked));
         let packets = match &cfg.exit {
             Exit::WireGuard(_) if !cfg.entry.is_direct() => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "entry hop cannot be combined with a WireGuard exit",
-                ));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "entry hop cannot be combined with a WireGuard exit"));
             }
             Exit::Tor(_) if !cfg.entry.is_direct() => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "entry hop cannot be combined with a Tor exit",
-                ));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "entry hop cannot be combined with a Tor exit"));
             }
-            Exit::WireGuard(wg) => Some(PacketPath::new(
-                wg,
-                filter,
-                gateway_mac(cfg.gateway).0,
-                (Arc::clone(&blocked), cfg.local.clone()),
-            )),
+            Exit::WireGuard(wg) => {
+                Some(PacketPath::new(wg, filter, gw_mac.0, (Arc::clone(&blocked), cfg.local.clone())))
+            }
             _ => None,
         };
         let buffer =
             || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; DNS_QUEUE], vec![0u8; DNS_BUFFER]);
         let mut dns_socket = udp::Socket::new(buffer(), buffer());
         // A query to any address is answered as from that address.
-        dns_socket
-            .bind(DNS_PORT)
-            .map_err(|_| io::Error::other("cannot bind the resolver"))?;
+        dns_socket.bind(DNS_PORT).map_err(|_| io::Error::other("cannot bind the resolver"))?;
         let dns = sockets.add(dns_socket);
 
         let pin = PinGuard::new(cfg.exit_pin.clone());
@@ -190,6 +173,8 @@ impl Stack {
             },
             exit_works,
             pin,
+            ssh_reconnects: None,
+            seen_ssh_reconnects: crate::ssh_tunnel::reconnect_count(),
             exit: Arc::new(cfg.exit.clone()),
             entry: Arc::new(EntryRuntime::new(&cfg.entry)),
             guard: Guard::for_machine(&cfg.exit, &cfg.entry, cfg.echo.is_some()),
@@ -235,6 +220,32 @@ impl Stack {
 
     pub const fn pin_active(&self) -> bool {
         self.pin.is_active()
+    }
+
+    pub(crate) fn set_ssh_reconnects(&mut self, counter: Arc<AtomicU64>) {
+        self.seen_ssh_reconnects = counter.load(Ordering::Acquire);
+        self.ssh_reconnects = Some(counter);
+    }
+
+    /// Detects an SSH tunnel supervisor restart and re-gates any active exit pin
+    /// fail-closed (`Pending`) until a fresh exit lookup verifies the new tunnel.
+    pub(crate) fn check_ssh_reconnect(&mut self) -> bool {
+        if !matches!(*self.exit, Exit::Ssh(_)) {
+            return false;
+        }
+        let now = self
+            .ssh_reconnects
+            .as_ref()
+            .map_or_else(crate::ssh_tunnel::reconnect_count, |c| c.load(Ordering::Acquire));
+        if now == self.seen_ssh_reconnects {
+            return false;
+        }
+        self.seen_ssh_reconnects = now;
+        if self.pin.is_active() {
+            let gate = self.pin.require_reverify().clone();
+            self.exit_works.set_pin_gate(gate);
+        }
+        true
     }
 
     /// One frame from the guest.
@@ -312,6 +323,7 @@ impl Stack {
 
     /// Runs the stack: frames in, DNS answered, bytes moved, frames out.
     pub fn process(&mut self) {
+        let _ = self.check_ssh_reconnect();
         let now = std::time::Instant::now();
         let paused = self.pin.is_paused();
         if let Some(p) = &mut self.packets {
@@ -340,23 +352,12 @@ impl Stack {
         // Out first: a socket that was just aborted still has its reset to send.
         self.flush();
         for (flow, fate) in done {
-            let Some(l) = self.flows.live.remove(&flow) else {
-                continue;
-            };
+            let Some(l) = self.flows.live.remove(&flow) else { continue };
             self.sockets.remove(l.handle);
             if let Some((name, why)) = &l.conn.refused {
-                self.log.record(&Entry::Refuse {
-                    proto: "tcp",
-                    dest: &format!("{name}:{}", flow.dst_port),
-                    why,
-                });
+                self.log.record(&Entry::Refuse { proto: "tcp", dest: &format!("{name}:{}", flow.dst_port), why });
             }
-            self.log.record(&Entry::Close {
-                id: l.conn.id,
-                sent: l.conn.sent,
-                received: l.conn.received,
-                reset: fate == Fate::Reset,
-            });
+            self.log.record(&Entry::Close { id: l.conn.id, sent: l.conn.sent, received: l.conn.received, reset: fate == Fate::Reset });
             l.conn.end(fate);
         }
     }
@@ -375,7 +376,7 @@ impl Stack {
     pub fn delay(&mut self) -> Duration {
         let idle = if self.packets.is_some() {
             TUNNEL_TICK
-        } else if self.flows.is_empty() {
+        } else if self.flows.is_empty() && !(matches!(*self.exit, Exit::Ssh(_)) && self.pin.is_active()) {
             IDLE_EMPTY
         } else {
             IDLE_BUSY

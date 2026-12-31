@@ -97,8 +97,6 @@ export const ruErrors: Record<string, string> = {
   'https:// proxies are not supported: use http:// or socks5://.':
     'Прокси с https:// не поддерживаются: возьмите http:// или socks5://.',
   'The line has no port: add it as host:port.': 'В строке нет порта: добавьте его как хост:порт.',
-  'A % in the user or password needs two hex digits after it; a % itself is %25.':
-    'После % в пользователе или пароле нужны две шестнадцатеричные цифры; сам знак % пишется как %25.',
   'The line is not like host:port, user:pass@host:port or host:port:user:pass.':
     'Строка не похожа на хост:порт, пользователь:пароль@хост:порт или хост:порт:пользователь:пароль.',
   'The password was given twice.': 'Пароль указан дважды.',

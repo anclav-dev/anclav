@@ -53,4 +53,26 @@ fn bundle_errors_map_to_structured_codes() {
     let enc = command_error(&BundleError::EncryptedDiskUnsupported);
     assert_eq!(enc.code, Code::Bundle);
     assert_eq!(enc.params["why"], "encryptedDiskUnsupported");
+
+    let space = command_error(&BundleError::InsufficientDiskSpace);
+    assert_eq!(space.code, Code::Bundle);
+    assert_eq!(space.params["why"], "insufficientDiskSpace");
+
+    let large = command_error(&BundleError::LargeDiskConfirmationRequired);
+    assert_eq!(large.code, Code::Bundle);
+    assert_eq!(large.params["why"], "largeDiskConfirmationRequired");
+
+    let arch = command_error(&BundleError::DiskArchMismatch {
+        source_arch: "aarch64".into(),
+        target_arch: "x86_64".into(),
+    });
+    assert_eq!(arch.code, Code::Bundle);
+    assert_eq!(arch.params["why"], "diskArchMismatch");
+    assert_eq!(arch.params["source"], "aarch64");
+    assert_eq!(arch.params["target"], "x86_64");
+
+    assert_eq!(command_error(&BundleError::BrowserRunning).params["why"], "browserRunning");
+    assert_eq!(command_error(&BundleError::DiskNeedsRecovery).params["why"], "diskNeedsRecovery");
+    assert_eq!(command_error(&BundleError::StartMachineForUserData).params["why"], "startMachineForUserData");
+    assert_eq!(command_error(&BundleError::NoUserData).params["why"], "noUserData");
 }

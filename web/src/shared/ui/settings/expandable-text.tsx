@@ -1,11 +1,8 @@
 /* A row explanation: one sentence in view, the rest behind «More».
 
-   In T3 the short and full texts are different strings (`collapsedText`
-   and `text`), the «Show more» button is lowercase and grey. Ours: the
-   short one is the explanation itself (what turning it on gives), the full
-   one is its continuation: why so, what happens when it is off, the
-   history of the decision. The technique is Geist Toggle: «description
-   explains ON only». */
+   The short text is the explanation itself (what turning it on gives), and
+   `more` is its continuation: why so, what happens when it is off, or extra
+   context. The technique is Geist Toggle: «description explains ON only». */
 import type { ReactNode } from 'react'
 import { useId, useState } from 'react'
 

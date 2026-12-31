@@ -1,4 +1,4 @@
-/* The shell carried over from veil, rendered: the sidebar folds to a rail in
+/* The app shell, rendered: the sidebar folds to a rail in
    Settings on a mid-size window and unfolds on request; the width handle is
    the panel's last Tab stop; the bottom row opens Settings; the profiles list
    loads with a visible state; the right click opens our own menu with the

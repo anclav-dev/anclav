@@ -1,5 +1,5 @@
-/* The app's architecture rules, checked on every test run (carried over
-   from veil; the rules are in docs/ENGINEERING.md and docs/DESIGN.md).
+/* The app's architecture rules, checked on every test run (the design rules
+   are in docs/DESIGN.md).
 
    Each check measures today's code and compares it with its baseline in
    scripts/checks/baselines/ (none recorded means none allowed). A new finding fails. A fixed finding fails

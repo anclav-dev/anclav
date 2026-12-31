@@ -14,6 +14,10 @@ anclav-domain.workspace = true
 argon2.workspace = true
 chacha20poly1305.workspace = true
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+# Pure-Rust POSIX/PAX tar reader/builder for cross-OS portable user-data bundles.
+tar = { version = "=0.4.47", default-features = false }
+# Pure-Rust read-only ext2/3/4 reader for offline export of `/home/<user>` from stopped disks.
+ext4-view = { version = "=1.0.0", default-features = false, features = ["std"] }
 libc.workspace = true
 rand.workspace = true
 sha2 = "=0.10.9"

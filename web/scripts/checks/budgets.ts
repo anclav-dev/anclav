@@ -1,6 +1,5 @@
-/* Size budgets for the app sources (src/): modules and functions (carried
-   over from veil; the module limit is the project-wide 400 lines,
-   docs/ENGINEERING.md).
+/* Size budgets for the app sources (src/): modules and functions (the
+   project-wide module limit is 400 lines).
 
    - a module has at most MODULE_MAX_LINES lines;
    - a function (component, hook, callback, method) has at most

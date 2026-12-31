@@ -37,12 +37,14 @@ export function ProxyEditForm({ proxy, onSaved }: {
   const [names, setNames] = useState<ProxyNames>(proxy.names)
   const [askHost, setAskHost] = useState(false)
   const [busy, setBusy] = useState(false)
-  const keepsPassword = proxy.hasPassword && user === (proxy.user ?? '')
+  const keepsPassword = proxy.hasPassword && user === proxy.user && kind === proxy.kind
+    && endpoint.trim().toLowerCase() === proxy.endpoint.toLowerCase()
+  const needsPassword = Boolean(user && !keepsPassword && !password)
 
   const save = () => {
     setBusy(true)
     api.saveProxy({ id: proxy.id, name, kind, endpoint, user, password: password || undefined, names })
-      .then(updated => { setPassword(''); showToast(t('Proxy saved'), 'success'); onSaved(updated) }, showError)
+      .then(updated => { setPassword(''); showToast(proxy.profileCount ? t('Proxy saved. Restart running VMs to apply changes.') : t('Proxy saved'), 'success'); onSaved(updated) }, showError)
       .finally(() => setBusy(false))
   }
 
@@ -60,7 +62,8 @@ export function ProxyEditForm({ proxy, onSaved }: {
         control={<Input aria-label={t('User')} value={user} placeholder={t('none')} className="w-64"
           onChange={e => setUser(e.currentTarget.value)} />} />
       <SettingsRow title={t('Password')} icon={<KeyRoundIcon />}
-        description={keepsPassword && password === '' ? t('Saved in the secret store') : undefined}
+        description={needsPassword ? t('Enter the password for this proxy')
+            : keepsPassword && password === '' ? t('Saved in the secret store') : undefined}
         control={<PasswordInput aria-label={t('Password')} value={password}
           placeholder={keepsPassword ? '••••••••' : t('none')} className="w-64" autoComplete="off"
           showLabel={t('Show the password')} hideLabel={t('Hide the password')}
@@ -72,7 +75,7 @@ export function ProxyEditForm({ proxy, onSaved }: {
             onChange={v => (v === 'host' ? setAskHost(true) : setNames(v))} />} />
       ) : null}
       <SettingsFooter>
-        <Button size="xs" variant="outline" className="ms-auto" disabled={busy || !endpoint.trim()} onClick={save}>
+        <Button size="xs" variant="outline" className="ms-auto" disabled={busy || !endpoint.trim() || needsPassword} onClick={save}>
           {busy ? <Spinner /> : null}
           {t('Save')}
         </Button>

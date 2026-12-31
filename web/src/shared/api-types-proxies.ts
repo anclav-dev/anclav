@@ -81,11 +81,13 @@ export type BulkParseView = {
 }
 
 export type BulkImportResultView = {
+  updated?: SavedProxyView[]
   added: SavedProxyView[]
   skippedDuplicates: number
 }
 
 export type ProxyCheckEvent = {
+  runId?: number
   id: string
   check: ProxyCheckView
 }
@@ -118,12 +120,13 @@ export type ProxiesApi = {
   /** Scans curated local VPN/proxy loopback ports on 127.0.0.1 without sending credentials. */
   detectLocalProxies(): Promise<DetectedLocalProxyView[]>
   parseProxyList(text: string, defaultKind: ProxyKind): Promise<BulkParseView>
-  checkProxyList(text: string, defaultKind: ProxyKind): Promise<ProxyCheckEvent[]>
+  checkProxyList(text: string, defaultKind: ProxyKind, runId?: number): Promise<ProxyCheckEvent[]>
   importProxyList(
     text: string,
     defaultKind: ProxyKind,
     onlyKeys?: string[],
     checks?: Record<string, ProxyCheckView>,
+    replacePasswords?: boolean,
   ): Promise<BulkImportResultView>
   copyProxyExport(id: string, format: ProxyExportFormat): Promise<ProxyExportResult>
   copyProxyPassword(target: ProxyPasswordTarget): Promise<void>

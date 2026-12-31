@@ -98,7 +98,7 @@ impl<P: ProfileStore, S: ServerStore, R: RemoteHost, K: ServerVault> ServersServ
         let Exit::Ssh(old) = old else {
             return Ok(());
         };
-        if matches!(new, Exit::Ssh(n) if n.private_key == old.private_key) {
+        if old.jump.is_some() || matches!(new, Exit::Ssh(n) if n.private_key == old.private_key) {
             return Ok(());
         }
         let servers = self.list()?;
@@ -157,9 +157,11 @@ fn reusable(server: &Server, exit_for: ExitFor, current: &Exit) -> Option<ExitKe
     };
     let holder_ok =
         ssh.user == TUNNEL_USER || (ssh.user == server.user.as_str() && exit_for == ExitFor::ThisComputer);
-    (same_endpoint(server, ssh) && holder_ok && ssh.passphrase.is_none()).then(|| ExitKey {
-        user: ssh.user.clone(),
-        key: PrivateKey(ssh.private_key.clone()),
+    (ssh.jump.is_none() && same_endpoint(server, ssh) && holder_ok && ssh.passphrase.is_none()).then(|| {
+        ExitKey {
+            user: ssh.user.clone(),
+            key: PrivateKey(ssh.private_key.clone()),
+        }
     })
 }
 

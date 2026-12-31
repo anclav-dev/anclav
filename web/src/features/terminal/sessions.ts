@@ -1,5 +1,5 @@
-/* The profiles' terminals in the main window (veil's `terminalSessions`, over
-   the app's own pseudo-terminal): ssh into the machine, its screen kept in the
+/* The profiles' terminals in the main window (over the app's own
+   pseudo-terminal): ssh into the machine, its screen kept in the
    page's memory, so a pane that is hidden, or shown again, keeps the same
    shell, which runs on meanwhile. The core keeps the shell and the recent past
    of its output, so a profile's first shell can move into a window of its own

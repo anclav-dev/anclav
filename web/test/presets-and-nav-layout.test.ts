@@ -1,4 +1,4 @@
-/* Wave 1A: 3-preset discipline, compact 3–6 item sidebar, System & Providers
+/* Presets & navigation layout: 3-preset discipline, compact 3–6 item sidebar, System & Providers
    tabs with legacy deep-link mapping, and screen deduplication. */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
@@ -111,7 +111,7 @@ const SAMPLE_BROWSER: BrowserSettingsView = {
   fonts: null,
 }
 
-describe('Wave 1A: 3 presets & compact sidebar', () => {
+describe('3 presets & compact sidebar', () => {
   it('enforces canonical personaEnabled, preset defaults, and exact 3/5/6 sidebar item counts', () => {
     const byId = Object.fromEntries(QUICK_PRESETS.map(p => [p.id, p]))
     assert.equal(byId['ai-agent'].personaEnabled, false)
@@ -223,7 +223,7 @@ describe('Wave 1A: 3 presets & compact sidebar', () => {
   })
 })
 
-describe('Wave 1A: System & Providers tabs, deep links, and deduplication', () => {
+describe('System & Providers tabs, deep links, and deduplication', () => {
   it('merges Resources, Processes, and Events into SystemSection tabs and maps legacy deep links', async () => {
     const profile = makeProfile({ id: 'sys-1', agentsEnabled: true, components: ['browser'], browserCap: 'ready' })
     api.getProfile = async () => profile

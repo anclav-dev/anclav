@@ -1,7 +1,7 @@
 //! Local Camoufox browser override store under `<ANCLAV_HOME>/browser-override/`:
 //! packs a verified upstream `camoufox-<tag>-lin.arm64.zip` together with
 //! `VERSION.TXT` (`<tag>\n<sha256>\n`) into a read-only ISO 9660 disk
-//! (`camoufox-override-<sha>.iso`, Volume ID `"CAMOUFOX"`) and records
+//! (`camoufox-override-<sha>.iso`, Volume ID `"MEDIA1"`) and records
 //! `state.json`, which names that ISO. The ISO is in place (synced) before
 //! `state.json` names it, and an old one is removed only after: a crash at any
 //! point leaves `state.json` naming an ISO that is there and is what it says.
@@ -25,7 +25,7 @@ use crate::layout::Layout;
 type Result<T> = std::result::Result<T, AdapterError>;
 
 /// ISO 9660 Primary Volume Descriptor Volume ID identifying the browser override disk.
-pub const OVERRIDE_VOLUME_ID: &str = "CAMOUFOX";
+pub const OVERRIDE_VOLUME_ID: &str = "MEDIA1";
 /// The override ISO's name before each install had its own (a `state.json`
 /// written then names no ISO).
 pub const OVERRIDE_ISO_FILE: &str = "camoufox-override.iso";
@@ -113,7 +113,7 @@ pub fn staging_zip_path(layout: &Layout) -> io::Result<PathBuf> {
 }
 
 /// Packs a verified Camoufox zip file at `zip_path` into `camoufox-override.iso`
-/// (`VOLUME_ID = "CAMOUFOX"`, files `CAMOUFOX.ZIP` and `VERSION.TXT`), writes
+/// (`VOLUME_ID = "MEDIA1"`, files `CAMOUFOX.ZIP` and `VERSION.TXT`), writes
 /// `state.json` atomically, and removes intermediate staging files.
 pub fn install_from_zip(
     layout: &Layout,
@@ -268,7 +268,7 @@ mod tests {
     use crate::iso::{FONTS_VOLUME_ID, read_back, read_volume_id};
 
     #[test]
-    fn packs_override_iso_with_camoufox_volume_id_distinct_from_fonts_and_roundtrips() {
+    fn packs_override_iso_with_neutral_volume_id_distinct_from_fonts_and_roundtrips() {
         let home = tempfile::tempdir().unwrap();
         let layout = Layout::new(home.path());
         assert_eq!(installed(&layout).unwrap(), None);
@@ -293,9 +293,11 @@ mod tests {
         let iso = disk_path(&layout).unwrap().unwrap();
         assert!(iso.ends_with(format!("browser-override/camoufox-override-{}.iso", &sha[..16])));
 
-        // Verify ISO 9660 volume id is strictly "CAMOUFOX" and distinct from "FONTS".
+        // Verify ISO 9660 volume id is strictly "MEDIA1" and distinct from "MEDIA0".
         let vol_id = read_volume_id(&iso).unwrap();
+        assert_eq!(vol_id, "MEDIA1");
         assert_eq!(vol_id, OVERRIDE_VOLUME_ID);
+        assert_eq!(FONTS_VOLUME_ID, "MEDIA0");
         assert_ne!(vol_id, FONTS_VOLUME_ID);
 
         // Verify exact files inside ISO round-trip cleanly.

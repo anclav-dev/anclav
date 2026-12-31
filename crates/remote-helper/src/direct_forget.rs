@@ -20,6 +20,7 @@ use crate::machine::{Places, Units, direct_unit, is_running};
 const BROWSER_DIRS: [&str; 3] = [BROWSER_DATA_DIR, BROWSER_ADDONS_DIR, TAB_SLEEPER_REL_DIR];
 /// Where anclav installs harnesses in the home, and where their commands are linked.
 const HARNESSES_DIR: &str = anclav_domain::DIRECT_HARNESS_DIR;
+const LEGACY_HARNESSES_DIR: &str = anclav_domain::LEGACY_DIRECT_HARNESS_DIR;
 const BIN_DIR: &str = ".local/bin";
 const SYSTEM_BIN_DIR: &str = "/usr/local/bin";
 /// `OpenCode`'s sign-in file before it kept them in its database.
@@ -28,7 +29,7 @@ const OPENCODE_OLD_SIGN_IN: &str = ".local/share/opencode/auth.json";
 const OVERWRITE_MAX: u64 = 1 << 20;
 
 /// Removes what a `DirectHost` profile made: anclav's service state
-/// (`<data>/profiles/<id>`, `<run>/<id>`, `~/.config/anclav/env-<id>.sh`) and
+/// (`<data>/profiles/<id>`, `<run>/<id>`, `~/.config/env-bridge/env-<id>.sh`) and
 /// what it left in the home (`direct_forget`: its browser's data, the
 /// harnesses and their sign-ins); never `~` itself, `~/work` or `~/.ssh`.
 pub fn forget_direct(places: &Places, id: &str, units: &impl Units, home: Option<&Path>) -> Result<()> {
@@ -63,10 +64,15 @@ pub(crate) fn forget_home_with_system_bin(home: &Path, system_bin: &Path) -> Res
     for dir in BROWSER_DIRS {
         remove_tree(&home.join(dir))?;
     }
-    let harnesses = home.join(HARNESSES_DIR);
-    unlink_commands(&home.join(BIN_DIR), &harnesses);
-    unlink_commands(system_bin, &harnesses);
-    remove_tree(&harnesses)?;
+    for dir in [HARNESSES_DIR, LEGACY_HARNESSES_DIR] {
+        let harnesses = home.join(dir);
+        unlink_commands(&home.join(BIN_DIR), &harnesses);
+        unlink_commands(system_bin, &harnesses);
+        remove_tree(&harnesses)?;
+    }
+    if let Some(legacy_parent) = home.join(LEGACY_HARNESSES_DIR).parent() {
+        let _ = fs::remove_dir(legacy_parent);
+    }
     for file in sign_ins(home) {
         forget_file(&file).with_context(|| format!("sign out: remove {}", file.display()))?;
     }

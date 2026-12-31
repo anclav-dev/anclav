@@ -4,33 +4,24 @@ use super::*;
 
 #[test]
 fn proxy_lib_check_and_import_parse() {
+    use proxy_lib::{ProxyKindArg, ProxyLibCmd};
     assert!(matches!(
         Cli::try_parse_from(["anclav", "proxy-lib", "check"]).unwrap().cmd,
-        Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Check { id: None })
+        Cmd::ProxyLib(ProxyLibCmd::Check { id: None })
     ));
     assert!(matches!(
-        Cli::try_parse_from(["anclav", "proxy-lib", "check", "0123456789ab"])
-            .unwrap()
-            .cmd,
-        Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Check { id: Some(id) }) if id == "0123456789ab"
+        Cli::try_parse_from(["anclav", "proxy-lib", "check", "0123456789ab"]).unwrap().cmd,
+        Cmd::ProxyLib(ProxyLibCmd::Check { id: Some(id) }) if id == "0123456789ab"
     ));
     assert!(matches!(
-        Cli::try_parse_from(["anclav", "proxy-lib", "import", "/tmp/proxies.txt"])
-            .unwrap()
-            .cmd,
-        Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Import {
-            source,
-            kind: proxy_lib::ProxyKindArg::Socks5,
-        }) if source == "/tmp/proxies.txt"
+        Cli::try_parse_from(["anclav", "proxy-lib", "import", "/tmp/proxies.txt"]).unwrap().cmd,
+        Cmd::ProxyLib(ProxyLibCmd::Import { source, replace_passwords: false, kind: ProxyKindArg::Socks5 })
+            if source == "/tmp/proxies.txt"
     ));
     assert!(matches!(
-        Cli::try_parse_from(["anclav", "proxy-lib", "import", "-", "--kind", "http"])
-            .unwrap()
-            .cmd,
-        Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Import {
-            source,
-            kind: proxy_lib::ProxyKindArg::Http,
-        }) if source == "-"
+        Cli::try_parse_from(["anclav", "proxy-lib", "import", "-", "--kind", "http", "--replace-passwords"]).unwrap().cmd,
+        Cmd::ProxyLib(ProxyLibCmd::Import { source, replace_passwords: true, kind: ProxyKindArg::Http })
+            if source == "-"
     ));
 }
 
@@ -215,7 +206,8 @@ fn bundle_commands_parse_without_passphrase_flag() {
         Cmd::Export(bundle::ExportArgs {
             profile,
             out,
-            with_disk: true,
+            with_disk: true, with_data: false,
+            legacy_format: false,
             no_secrets: true,
             passphrase_file: Some(pw),
         }) if profile == "work" && out == Path::new("/tmp/work.anclav") && pw == Path::new("/tmp/pw")
@@ -230,6 +222,7 @@ fn bundle_commands_parse_without_passphrase_flag() {
         Cmd::Import(bundle::ImportArgs {
             path,
             name: Some(name),
+            allow_large_disk: false,
             passphrase_file: Some(pw),
         }) if path == Path::new("/tmp/work.anclav") && name == "Work Copy" && pw == Path::new("/tmp/pw")
     ));
@@ -323,7 +316,7 @@ fn harness_cache_commands_parse() {
         Cli::try_parse_from(["anclav", "snapshot", "restore", "work", "s-1000-abcd1234"])
             .unwrap()
             .cmd,
-        Cmd::Snapshot(snapshot::SnapshotCmd::Restore { profile, snapshot_id })
+        Cmd::Snapshot(snapshot::SnapshotCmd::Restore { profile, snapshot_id, with_backup: false })
             if profile == "work" && snapshot_id == "s-1000-abcd1234"
     ));
     assert!(matches!(

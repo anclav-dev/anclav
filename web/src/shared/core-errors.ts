@@ -358,8 +358,7 @@ function hostBuildScanWords(why: string): string {
     case 'hardlink': return t('The project contains a hard-linked file, which cannot be approved for the computer bridge. Replace it with a regular copy, then try again.')
     case 'specialFile': return t('The project contains a special file such as a socket or device node. Remove it from the project folder, then try again.')
     case 'invalidPath': return t('The project folder path is not valid for the computer bridge. Re-add the project folder and try again.')
-    case 'unreadable': default:
-      return t('The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.')
+    case 'unreadable': default: return t('The project’s build scripts could not be read. Check that the project folder exists and is accessible, then try again.')
   }
 }
 
@@ -384,6 +383,8 @@ function sshExitErrorWords(why: string): string {
     case 'passphrase': return t('The SSH key passphrase cannot contain control characters.')
     case 'url': return t('The SSH address format is not valid.')
     case 'keyscan': return t('Could not fetch the SSH host key from this server. Check the host, port, and network.')
+    case 'jump': return t('The jump host configuration is not valid.')
+    case 'remoteJumpKey': return t('For a remote profile, paste the target server’s public host key and confirm its fingerprint.')
     case 'keyFileExpired': return t('The key file you picked is no longer kept. Load it from the file again.')
     default: return t('The SSH Proxy configuration is not valid.')
   }

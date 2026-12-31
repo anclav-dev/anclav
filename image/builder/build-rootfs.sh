@@ -72,7 +72,7 @@ if [ -n "$PROXY" ]; then
     --aptopt="Acquire::https::Proxy \"$PROXY\""
   )
 fi
-mmdebstrap --variant=minbase --components=main \
+mmdebstrap --arch="$ARCH" --variant=minbase --components=main \
   --include="$(IFS=,; echo "${PACKAGES[*]}")" \
   "${MM_PROXY[@]}" \
   --setup-hook="mkdir -p \"\$1/etc/initramfs-tools/conf.d\"" \
@@ -81,12 +81,15 @@ mmdebstrap --variant=minbase --components=main \
   --customize-hook="chroot \"\$1\" /bin/bash -s < $SRC/builder/customize.sh" \
   "$SUITE" "$TARGET" "$MIRROR"
 
+mkdir -p "$TARGET/proc"
+mount -t proc proc "$TARGET/proc"
 if [ "$ARCH" = "amd64" ]; then
   bash "$SRC/builder/build-kernel-amd64.sh" "$TARGET" "$SRC" "${KERNEL_CACHE_DIR:-}"
 fi
 
 mkdir -p "$OUT"
 bash "$SRC/builder/build-system.sh" "$TARGET" "$SRC" "$OUT" "$PROXY"
+umount "$TARGET/proc"
 du -sh "$TARGET" | tee "$OUT/used-size.txt"
 fstrim "$TARGET" || true
 umount "$TARGET"

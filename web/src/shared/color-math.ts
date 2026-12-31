@@ -20,7 +20,7 @@ export type ColorPreset = {
   preview: AppearanceColors
 }
 
-/** anclav Carbon dark default reference hex values (`styles/t3.css`). */
+/** anclav Carbon dark default reference hex values (`styles/theme.css`). */
 export const DEFAULT_BACKGROUND = '#141414'
 export const DEFAULT_SURFACE = '#080808'
 export const DEFAULT_FIELD = '#1e1e1e'
@@ -56,7 +56,7 @@ export const ROLE_SWATCHES: Record<ColorRole, readonly string[]> = {
 const preset = (id: string, label: string, colors: AppearanceColors): ColorPreset =>
   ({ id, label, colors, preview: colors })
 
-/** One-click colour presets; `anclav` clears overrides back to `t3.css`. */
+/** One-click colour presets; `anclav` clears overrides back to `theme.css`. */
 export const COLOR_PRESETS: readonly ColorPreset[] = [
   {
     id: 'anclav',
@@ -283,7 +283,7 @@ function mixWithMinContrast(fg: string, base: string, start: number, against: st
 }
 
 /** Derive harmonious `:root` CSS variables from custom colours + contrast boost.
- *  Empty string values tell `applyAppearance` to remove the property so `t3.css`
+ *  Empty string values tell `applyAppearance` to remove the property so `theme.css`
  *  defaults stay untouched. */
 export function derivedColorVars(colors: AppearanceColors, moreContrast: boolean): Record<string, string> {
   const vars = emptyVars()

@@ -124,6 +124,12 @@ export const zhResources: Record<string, string> = {
   'Delete snapshot?': '删除快照？',
   'Delete snapshot «{name}»? This cannot be undone.': '确定删除快照“{name}”吗？此操作无法撤销。',
   'Snapshot created': '快照已创建',
+  'Back up the current disk first?': '先备份当前磁盘？',
+  'Back up and restore': '备份并恢复',
+  'The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.': '旧快照「{name}」未记录磁盘大小，可能不完整。恢复前，anclav 会备份当前磁盘。',
+  'The disk image is empty or its size differs from the snapshot record.': '磁盘映像为空或大小与快照记录不符。',
+  'Restore did not finish. You can find backup {id} in the snapshot list.': '恢复未完成。可在快照列表中找到备份 {id}。',
+  'Snapshot restored. The previous disk is in the snapshot list.': '快照已恢复。可在快照列表中找到原来的磁盘。',
   'Snapshot restored': '快照已恢复',
   'Snapshot deleted': '快照已删除',
   'This snapshot is not there any more.': '此快照已不存在。',
@@ -218,4 +224,6 @@ export const zhResources: Record<string, string> = {
   'Space this profile takes on disk out of its limit': '此配置在磁盘上已占用的空间及其上限',
   'This profile runs directly on your server': '此配置直接在你的服务器上运行',
   'Snapshot pages': '快照分页',
+  'Back up the current disk before restoring this older snapshot.':
+    '恢复此旧快照前，请先备份当前磁盘。',
 }

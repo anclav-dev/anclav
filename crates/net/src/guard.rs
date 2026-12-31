@@ -1,20 +1,12 @@
 //! Where a guest connection may end up (ADR 0035): one rule, applied by every
 //! stream exit before it asks anyone to connect.
 //!
-//! What the guest may never reach is fixed (`policy::check_v4`, `check_v6`) and
-//! holds for every exit. When the far end that turns a destination into a
-//! connection is *ours* (this computer, a proxy on it or on its network, the
-//! person's own SSH server), more is refused: the host's interface networks, and
-//! the exit's own public address (the SSH server's, known up front; the one a
-//! location lookup sees, for the system network the router's outside, which
-//! answers the inside with its own services). Until that address is known (again,
-//! after the host's networks changed), nothing goes out through a far end of
-//! ours. A guest's name for such a far end is first looked up through that same
-//! far end (`exit::lookup`) and every answer checked; a proxy client on this
-//! computer or its network then gets the name (its domain rules still apply), any
-//! other far end of ours the checked address. A far end elsewhere (a remote proxy,
-//! Tor) gets names as they are: whatever it makes of them is on its own network,
-//! not the person's.
+//! Fixed policy (`policy::check_v4`, `check_v6`) holds for every exit. When the
+//! far end is *ours* (this host, a local/LAN proxy, the person's SSH server),
+//! the host's interface networks and the exit's own public address are refused
+//! too, and nothing leaves until that address is known (again after network
+//! moves). Names for a far end of ours are resolved through it first and
+//! checked; remote far ends (remote proxy, Tor) receive names as-is.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -104,6 +96,8 @@ impl Default for Guard {
 
 #[derive(Debug, Default)]
 struct Kept {
+    /// Addresses known up front (bastion / exit SSH servers): never evicted.
+    seeded: Vec<Ipv4Addr>,
     observed: Vec<Ipv4Addr>,
     /// The exit's address is to be found (again) before anything goes out through
     /// a far end of ours.
@@ -137,21 +131,15 @@ impl Guard {
         guard
     }
 
-    /// The guard of a machine with `exit` behind `entry`: a stream exit whose
-    /// address a lookup will find (`located`) waits for it before its far ends of
-    /// ours carry anything. A machine that runs no lookup (a provisioning boot,
-    /// which has no exit at all) does not wait. The SSH servers' addresses (the
-    /// exit's, an SSH-server entry's) are refused up front.
+    /// The guard of a machine with `exit` behind `entry`: stream exits wait for
+    /// their located address when `located` is true; SSH server addresses are
+    /// seeded up front and never evicted.
     pub(crate) fn for_machine(exit: &crate::Exit, entry: &crate::Entry, located: bool) -> Self {
         use crate::Exit;
-        let streams = matches!(
-            exit,
-            Exit::System | Exit::Http(_) | Exit::Socks5(_) | Exit::Ssh(_)
-        );
+        let streams = matches!(exit, Exit::System | Exit::Http(_) | Exit::Socks5(_) | Exit::Ssh(_));
         let guard = Self::guest(streams && located);
         {
             let mut kept = guard.kept();
-            // Known up front to have a far end of ours; a proxy's is found when used.
             kept.ours_used = match exit {
                 Exit::Ssh(_) => true,
                 Exit::System => matches!(entry, crate::Entry::Direct | crate::Entry::UnixSocks5 { .. }),
@@ -201,8 +189,6 @@ impl Guard {
         true
     }
 
-    /// The host moved to other networks since the exit's address was found: it is
-    /// to be found again before a far end of ours carries anything.
     fn rearm_if_moved(&self, kept: &mut Kept) {
         let now = (self.moves)();
         if now != kept.moves {
@@ -221,11 +207,23 @@ impl Guard {
         kept.awaiting && kept.locates && kept.ours_used
     }
 
-    /// Addresses of the exit known up front (the SSH servers'), refused from the start.
+    /// Addresses of the exit known up front (bastion / SSH servers), refused
+    /// from the start and never evicted by later `observe_from` calls.
     pub(crate) fn seed(&self, addrs: &[IpAddr]) {
         let mut kept = self.kept();
         for ip in addrs {
-            Self::keep(&mut kept, *ip);
+            let v4 = match *ip {
+                IpAddr::V4(v4) => v4,
+                IpAddr::V6(v6) => {
+                    let Some(v4) = v6.to_ipv4_mapped() else {
+                        continue;
+                    };
+                    v4
+                }
+            };
+            if !kept.seeded.contains(&v4) {
+                kept.seeded.push(v4);
+            }
         }
     }
 
@@ -288,16 +286,19 @@ impl Guard {
                 let mut kept = self.kept();
                 self.rearm_if_moved(&mut kept);
                 kept.ours_used = true;
+                let mut observed = Vec::with_capacity(kept.seeded.len() + kept.observed.len());
+                observed.extend_from_slice(&kept.seeded);
+                for &ip in &kept.observed {
+                    if !observed.contains(&ip) {
+                        observed.push(ip);
+                    }
+                }
                 Screen {
                     far,
                     guest: self.guest,
-                    ask: if self.guest {
-                        Ask::CheckedAddress
-                    } else {
-                        Ask::Name
-                    },
+                    ask: if self.guest { Ask::CheckedAddress } else { Ask::Name },
                     pending: self.guest && kept.awaiting,
-                    observed: kept.observed.clone(),
+                    observed,
                     networks: resolve::host_networks(),
                     networks6: host_networks6(),
                 }

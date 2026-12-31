@@ -8,8 +8,8 @@
    while the mouse is over it. In Settings on a window up to ~1440 px it folds
    to a rail of icons by itself (`features/sidebar-rail`).
 
-   In a narrow window (≤900 px) the panel is a menu behind a button in a thin
-   strip at the top, like T3 on a phone. The menu slides in from the left over
+   In a narrow window (≤900 px) the panel becomes a drawer behind a button in
+   a thin top strip. The menu slides in from the left over
    the page, with the same whole panel inside; picking an item, clicking
    outside and Esc close it. */
 import { useEffect, useState, useSyncExternalStore } from 'react'

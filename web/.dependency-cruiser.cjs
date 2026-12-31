@@ -1,5 +1,4 @@
-/* Dependency rules of the app (carried over from veil; README.md in this
-   folder describes the layers).
+/* Dependency rules of the app (README.md in this folder describes the layers).
 
    Layers, from the bottom: `src/shared` <- `src/features` <- `src/app` (the
    shell) <- `src/main.tsx`. A feature uses another feature only through

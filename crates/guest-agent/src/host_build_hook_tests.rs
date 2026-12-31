@@ -39,6 +39,24 @@ fn sync_creates_only_enabled_launchers_state_and_path_hook_and_cleans_up_when_em
             & 0o777,
         FILE_MODE
     );
+    assert_eq!(
+        fs::metadata(r.join("run/guest-agent"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        TRAVERSE_MODE
+    );
+    for cli in CLI_LINKS {
+        let link = r.join(cli.trim_start_matches('/'));
+        assert!(
+            fs::read_link(&link)
+                .unwrap()
+                .file_name()
+                .is_some_and(|n| n == AGENT_NAME),
+            "expected agent symlink at {cli}"
+        );
+    }
 
     for name in ["swift", "xcodebuild"] {
         let launcher = r.join(LAUNCHERS_DIR).join(name);
@@ -60,12 +78,36 @@ fn sync_creates_only_enabled_launchers_state_and_path_hook_and_cleans_up_when_em
         strings(&["blender"])
     );
 
-    // Turning everything off removes hook and launchers dir and writes empty state.
+    // Turning everything off removes hook, launchers dir, state file, and agent CLI symlinks.
     let empty = sync_tools_in(r, &[]).unwrap();
     assert!(empty.is_empty());
     assert!(!r.join(HOOK_FILE).exists());
     assert!(!r.join(LAUNCHERS_DIR).exists());
+    assert!(!r.join(TOOLS_STATE_FILE).exists());
+    for cli in CLI_LINKS {
+        assert!(fs::symlink_metadata(r.join(cli.trim_start_matches('/'))).is_err());
+    }
     assert!(read_enabled_tools(&r.join(TOOLS_STATE_FILE)).is_empty());
+}
+
+#[test]
+fn empty_sync_preserves_user_owned_files_and_non_agent_symlinks() {
+    let root = TempDir::new().unwrap();
+    let r = root.path();
+    let bin = r.join("usr/local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let custom_file = bin.join("host-build");
+    let custom_link = bin.join("host-tools-mcp");
+    fs::write(&custom_file, "#!/bin/sh\necho user\n").unwrap();
+    symlink("/opt/custom/mcp", &custom_link).unwrap();
+
+    sync_tools_in(r, &[]).unwrap();
+    assert!(custom_file.is_file());
+    assert_eq!(fs::read_link(&custom_link).unwrap(), Path::new("/opt/custom/mcp"));
+
+    sync_tools_in(r, &strings(&["xcodebuild"])).unwrap();
+    assert_eq!(fs::read_to_string(&custom_file).unwrap(), "#!/bin/sh\necho user\n");
+    assert_eq!(fs::read_link(&custom_link).unwrap(), Path::new("/opt/custom/mcp"));
 }
 
 #[test]

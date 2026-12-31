@@ -73,7 +73,7 @@ export const THEME_IDS = Object.keys(THEMES) as ThemeId[]
 
 const hex2 = (n: number) => n.toString(16).padStart(2, '0')
 
-/** A token as a colour xterm understands (veil's way): xterm reads neither
+/** Resolve a CSS token into a colour xterm understands: xterm reads neither
  *  `var()` nor `oklch()`, so a dot is drawn in the token's colour and read back
  *  as `#rrggbbaa`. Empty when it cannot be read (no page in tests). */
 function tokenColour(name: string): string {

@@ -1,5 +1,5 @@
 /* The app's right-click menu is one for the whole window
-   (`shared/lib/context-menu`, veil's `ContextMenuHost`): the system one («Look Up», «Translate», «Speech»…)
+   (`shared/lib/context-menu`): the system one («Look Up», «Translate», «Speech»…)
    is shown nowhere. Places provide items themselves (`useContextItems`);
    no own items — the common ones (field, link, selected text); nothing to
    offer — no menu at all. The look is as in the app's other menus

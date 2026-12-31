@@ -124,6 +124,12 @@ export const koResources: Record<string, string> = {
   'Delete snapshot?': '스냅샷을 삭제할까요?',
   'Delete snapshot «{name}»? This cannot be undone.': '스냅샷 «{name}»을(를) 삭제할까요? 이 작업은 되돌릴 수 없습니다.',
   'Snapshot created': '스냅샷이 생성되었습니다',
+  'Back up the current disk first?': '현재 디스크를 먼저 백업할까요?',
+  'Back up and restore': '백업 후 복원',
+  'The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.': '이전 스냅샷 «{name}»에는 디스크 크기가 기록되어 있지 않아 일부 데이터가 누락되었을 수 있습니다. 복원 전에 anclav가 현재 디스크를 백업합니다.',
+  'The disk image is empty or its size differs from the snapshot record.': '디스크 이미지가 비어 있거나 크기가 스냅샷 기록과 다릅니다.',
+  'Restore did not finish. You can find backup {id} in the snapshot list.': '복원이 완료되지 않았습니다. 스냅샷 목록에서 백업 {id}을 확인하세요.',
+  'Snapshot restored. The previous disk is in the snapshot list.': '스냅샷을 복원했습니다. 이전 디스크는 스냅샷 목록에서 확인할 수 있습니다.',
   'Snapshot restored': '스냅샷이 복원되었습니다',
   'Snapshot deleted': '스냅샷이 삭제되었습니다',
   'This snapshot is not there any more.': '이 스냅샷은 더 이상 존재하지 않습니다.',
@@ -218,4 +224,6 @@ export const koResources: Record<string, string> = {
   'Space this profile takes on disk out of its limit': '제한 용량 대비 이 프로필이 디스크에서 사용하는 공간',
   'This profile runs directly on your server': '이 프로필은 서버에서 직접 실행됩니다',
   'Snapshot pages': '스냅샷 페이지',
+  'Back up the current disk before restoring this older snapshot.':
+    '이 이전 스냅샷을 복원하기 전에 현재 디스크를 백업하세요.',
 }

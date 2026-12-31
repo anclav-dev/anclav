@@ -77,7 +77,7 @@ pub use pin::{DEFAULT_PIN_CHECK_INTERVAL, ExitPin, PinGate, PinMismatch, PinMode
 pub use reach::{REACH_TIMEOUT, Reached, reach, reach_via};
 pub use ssh_tunnel::{
     ProbedHostKey, ProxyPipe, SSH_EXIT_PID_FILE, SshTunnel, SshTunnelConfig, SshTunnelError,
-    host_key_from_keyscan, probe_ssh_host_key, reap_orphan_ssh_tunnel,
+    host_key_from_keyscan, probe_ssh_host_key, probe_ssh_host_key_via, reap_orphan_ssh_tunnel,
 };
 pub use tor::{TOR_BOOTSTRAP_TIMEOUT, TOR_CONNECT_TIMEOUT, TorConfig, TorError, TorExit};
 pub use wg::{WgConfig, WgConfigError, WgKeys};
@@ -252,6 +252,10 @@ impl Network {
     pub fn on_status(&mut self, sink: impl Fn(&ExitReport) + Send + 'static) {
         self.status = Some(Box::new(sink));
     }
+    /// Associates an explicit SSH tunnel reconnect counter with this network.
+    pub fn with_ssh_reconnects(&mut self, counter: Arc<AtomicU64>) {
+        self.stack.set_ssh_reconnects(counter);
+    }
 
     /// Serves until the VM goes away. Blocks; run it on a thread of its own.
     pub fn run(self) -> io::Result<()> {
@@ -341,19 +345,13 @@ impl Network {
             while let Ok((flow, outcome)) = opened.try_recv() {
                 stack.opened(flow, outcome);
             }
+            if stack.check_ssh_reconnect() && echo.is_some() {
+                run_lookup(&mut lookup, &mut stack, None, true);
+            }
             if !read_some(&nic, &mut inbuf, &live_bytes)? {
                 return Ok(());
             }
-            step_stack(
-                &mut stack,
-                &mut inbuf,
-                &mut lookup,
-                located.as_ref(),
-                status.as_ref(),
-                &mut told,
-                &mut answering,
-                &mut out,
-            )?;
+            step_stack(&mut stack, &mut inbuf, &mut lookup, located.as_ref(), status.as_ref(), &mut told, &mut answering, &mut out)?;
             flush_nic(&nic, &mut out, &mut out_at, &live_bytes)?;
             if let Some((done, rotated)) = tor_reply.take() {
                 let _ = done.send(rotated);

@@ -19,7 +19,7 @@ const FIRST_DESCRIPTOR: u64 = 16;
 const PATH_TABLE_L: u32 = 18;
 const PATH_TABLE_M: u32 = 19;
 const ROOT: u32 = 20;
-pub(crate) const FONTS_VOLUME_ID: &str = "FONTS";
+pub(crate) const FONTS_VOLUME_ID: &str = "MEDIA0";
 const VOLUME_ID_MAX: usize = 32;
 /// A directory record's date: years since 1900, month, day, hour, minute,
 /// second, and the zone (0: UTC).
@@ -62,7 +62,7 @@ impl IsoFile {
     }
 }
 
-/// Writes the disk to `out` with the default `"FONTS"` volume identifier: every
+/// Writes the disk to `out` with the default `"MEDIA0"` volume identifier: every
 /// file of `files` in its root folder, in the order given (their names must sort
 /// in it, as ISO 9660 wants). Returns its size.
 pub fn write(out: &Path, files: &[IsoFile], made: IsoDate) -> io::Result<u64> {
@@ -304,6 +304,7 @@ mod tests {
         let size = write(&disk, &files, made).unwrap();
         assert_eq!(std::fs::metadata(&disk).unwrap().len(), size);
         assert_eq!(size % SECTOR, 0);
+        assert_eq!(read_volume_id(&disk).unwrap(), "MEDIA0");
         let back = read_back(&disk).unwrap();
         assert_eq!(back.len(), 120);
         assert_eq!(back[0].0, "F0001.TTF;1");

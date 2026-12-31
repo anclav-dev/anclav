@@ -1,4 +1,4 @@
-/* Colours for code (veil's `chat/highlight.ts`): highlight.js with only the
+/* Syntax highlighting for code: highlight.js with only the
    grammars `code-language.ts` names, each loaded the first time a file needs
    it, the engine too, so none of it weighs on the app until then.
 

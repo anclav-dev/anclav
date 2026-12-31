@@ -1,5 +1,5 @@
 /* The «Settings» side navigation: section search at the top (/ or ⌘F),
-   sections in groups, an icon on each. As in T3: in a narrow window — a
+   sections in groups, an icon on each. In a narrow window it collapses to a
    strip of icons, the search expands it over the page; the ↑/↓ arrows
    move through the results, Enter opens, Esc clears.
 
@@ -53,7 +53,7 @@ function useNarrow(): boolean {
   )
 }
 
-export function SettingsSidebarNav({ active, onPick }: { // budget: veil's navigation and search, kept whole
+export function SettingsSidebarNav({ active, onPick }: { // budget: settings navigation and search, kept whole
   active: SettingsSectionId
   onPick: (id: SettingsSectionId) => void
 }) {
@@ -68,8 +68,7 @@ export function SettingsSidebarNav({ active, onPick }: { // budget: veil's navig
   const searching = query.trim().length > 0
   if (current > Math.max(results.length - 1, 0)) setCurrent(Math.max(results.length - 1, 0))
 
-  // «/» and ⌘F — to the search, as in T3; in an input field «/» is just
-  // a character.
+  // «/» and ⌘F focus the search; in an input field «/» is just a character.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return

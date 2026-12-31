@@ -102,7 +102,7 @@ fn control_computer_tools_updates_env_path_and_launchers_live() {
         &ctx,
     );
     assert_eq!(resp, ControlResponse::Ok);
-    let env_text = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let env_text = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(
         env_text.contains(&format!("${{PATH:+$PATH:}}$HOME/{HOST_TOOLS_BIN_REL}")),
         "{env_text}"
@@ -117,7 +117,7 @@ fn control_computer_tools_updates_env_path_and_launchers_live() {
         &ctx,
     );
     assert_eq!(resp, ControlResponse::Ok);
-    let env_text = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let env_text = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(!env_text.contains(HOST_TOOLS_BIN_REL), "{env_text}");
     assert!(!home.join(HOST_TOOLS_BIN_REL).exists());
 }

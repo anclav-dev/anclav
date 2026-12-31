@@ -77,7 +77,7 @@ impl SnapshotStore for NoSnapshots {
     fn create(&self, _: &ProfileId, _: &SnapshotId, _: &str, _: u64, _: bool) -> PortResult<SnapshotMeta> {
         Err("unused".into())
     }
-    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool) -> PortResult<()> {
+    fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool, _: Option<&SnapshotMeta>) -> PortResult<()> {
         Ok(())
     }
     fn delete(&self, _: &ProfileId, _: &SnapshotId) -> PortResult<bool> {
@@ -279,4 +279,75 @@ fn a_stopped_machines_container_is_not_waited_for_while_another_step_holds_the_p
             .lock_stopped_container(&p.id, &w.runtime, &w.crypt)
             .unwrap()
     );
+}
+
+#[test]
+fn plain_recovery_drops_stale_container_before_purging_pre_restore_backup() {
+    /// Models `FsSnapshots::purge_stale_temp_dirs` + `has_any_live_disk`: if a stale
+    /// container still exists when cleanup runs, it looks like a live disk and causes
+    /// `.pre-restore-backup-*` to be deleted instead of restored to `disk.raw`.
+    struct ContainerAwareSnapshots<'a> {
+        crypt: &'a Containers,
+        disk_raw: RefCell<Option<Vec<u8>>>,
+        backup: RefCell<Option<Vec<u8>>>,
+        staged: RefCell<Option<Vec<u8>>>,
+    }
+    impl SnapshotStore for ContainerAwareSnapshots<'_> {
+        fn list(&self, _: &ProfileId) -> PortResult<Vec<SnapshotMeta>> {
+            Ok(Vec::new())
+        }
+        fn get(&self, _: &ProfileId, _: &SnapshotId) -> PortResult<Option<SnapshotMeta>> {
+            Ok(None)
+        }
+        fn has_disk(&self, _: &ProfileId, _: bool) -> PortResult<bool> {
+            Ok(self.disk_raw.borrow().is_some())
+        }
+        fn create(&self, _: &ProfileId, _: &SnapshotId, _: &str, _: u64, _: bool) -> PortResult<SnapshotMeta> {
+            Err("unused".into())
+        }
+        fn restore(&self, _: &ProfileId, _: &SnapshotId, _: bool, _: Option<&SnapshotMeta>) -> PortResult<()> {
+            Ok(())
+        }
+        fn delete(&self, _: &ProfileId, _: &SnapshotId) -> PortResult<bool> {
+            Ok(false)
+        }
+        fn purge_stale_temp_dirs(&self, id: &ProfileId) -> PortResult<()> {
+            let has_live = self.disk_raw.borrow().is_some() || self.crypt.has_container(id);
+            if !has_live && let Some(saved) = self.backup.borrow_mut().take() {
+                *self.disk_raw.borrow_mut() = Some(saved);
+            }
+            if self.disk_raw.borrow().is_some() || self.crypt.has_container(id) {
+                self.backup.borrow_mut().take();
+                self.staged.borrow_mut().take();
+            }
+            Ok(())
+        }
+    }
+
+    let w = World::new();
+    let p = w.svc().create("BothInterrupted", &mut StdRng::seed_from_u64(7)).unwrap();
+    let vid = w.encryption_cut_short(&p);
+    let snaps = ContainerAwareSnapshots {
+        crypt: &w.crypt,
+        disk_raw: RefCell::new(None),
+        backup: RefCell::new(Some(b"precious disk".to_vec())),
+        staged: RefCell::new(Some(b"older snapshot".to_vec())),
+    };
+
+    let recovered = w.svc().recover_interrupted(&RecoverWith {
+        runtime: &w.runtime,
+        disks: &w.disks,
+        keys: &FakeKeys,
+        crypt: &w.crypt,
+        snapshots: &snaps,
+    });
+
+    assert!(recovered.failed.is_empty(), "{recovered:?}");
+    assert_eq!(recovered.detached, vec![p.id.clone()]);
+    assert!(!w.crypt.has_container(&p.id));
+    assert!(!w.crypt.is_mounted(&p.id));
+    assert_eq!(snaps.disk_raw.borrow().as_deref(), Some(&b"precious disk"[..]));
+    assert!(snaps.backup.borrow().is_none());
+    assert!(snaps.staged.borrow().is_none());
+    assert!(w.vault.get(&vid).unwrap().disk_key.is_none());
 }

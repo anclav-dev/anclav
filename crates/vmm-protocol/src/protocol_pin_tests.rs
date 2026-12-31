@@ -26,6 +26,7 @@ const PINNED: &[(u32, u64)] = &[
     (20, 0xd6db_6d4c_c3a9_21b6),
     (21, 0x7214_4e91_924a_8b73),
     (22, 0x8a86_6988_3112_59c1),
+    (23, 0xe12c_1032_85f2_d394),
 ];
 
 /// What crosses the control socket and the run folder.

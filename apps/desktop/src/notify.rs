@@ -266,7 +266,7 @@ fn exit_drop_message(label: &str, why: &str) -> (String, String) {
         )
     } else {
         let reason = match why {
-            "proxyLoginRefused" | "proxyWantsLogin" | "entryLoginRefused" => {
+            "proxyAuthUnsupported" | "proxyLoginRefused" | "proxyWantsLogin" | "entryLoginRefused" => {
                 "Proxy authentication failed; traffic is blocked."
             }
             "proxyUnreachable" | "proxyTimedOut" | "entryUnreachable" | "entryTimedOut" => {

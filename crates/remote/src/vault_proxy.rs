@@ -92,7 +92,7 @@ impl VaultProxyHandle {
         let stop = Arc::new(AtomicBool::new(false));
         let active_conns = Arc::new(AtomicUsize::new(0));
 
-        let expected = Arc::new(Zeroizing::new(format!("anclav-proxy-{}", token.as_str())));
+        let expected = Arc::new(ExpectedTokens::new(token.as_str()));
         let keys_c = Arc::clone(&keys);
         let journal_c = Arc::clone(&journal);
         let stop_c = Arc::clone(&stop);
@@ -183,6 +183,26 @@ impl Drop for VaultProxyHandle {
 
 type HttpHead = (String, String, Vec<(String, String)>);
 
+struct ExpectedTokens {
+    primary: Zeroizing<String>,
+    legacy: Zeroizing<String>,
+}
+
+impl ExpectedTokens {
+    fn new(token: &str) -> Self {
+        Self {
+            primary: Zeroizing::new(format!("sk-local-{token}")),
+            legacy: Zeroizing::new(format!("anclav-proxy-{token}")),
+        }
+    }
+
+    fn matches(&self, headers: &[(String, String)]) -> bool {
+        let primary = authorize(headers, &self.primary);
+        let legacy = authorize(headers, &self.legacy);
+        primary | legacy
+    }
+}
+
 fn read_http_head(
     reader: &mut BufReader<UnixStream>,
     client: &mut UnixStream,
@@ -232,7 +252,7 @@ fn read_http_head(
 
 fn handle_conn(
     mut client: UnixStream,
-    expected_token: &str,
+    expected_tokens: &ExpectedTokens,
     keys: &RwLock<Keys>,
     journal: &Mutex<ProxyJournal>,
     tls_cfg: &Arc<ClientConfig>,
@@ -246,7 +266,7 @@ fn handle_conn(
         return Ok(());
     };
 
-    if !authorize(&headers, expected_token) {
+    if !expected_tokens.matches(&headers) {
         return write_status(&mut client, 403, "Forbidden", b"invalid proxy token");
     }
 

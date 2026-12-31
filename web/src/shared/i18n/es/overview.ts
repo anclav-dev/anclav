@@ -323,16 +323,16 @@ export const esOverview: Record<string, string> = {
   "What's new in {version}": 'Novedades en {version}',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'Tus perfiles y ajustes se conservan. Esto es lo nuevo en esta actualización:',
-  '1-click local VPN & proxy detection': 'Detección de VPN y proxy local en 1 clic',
-  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
-    'Detecta puentes VPN locales SOCKS5 y HTTP activos directamente desde la red del perfil y Ajustes.',
-  'Control SSH auto-start': 'Control del inicio automático por SSH',
-  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
-    'Evita que los editores enciendan VMs locales apagadas al reconectar, con el origen de arranque claro en el registro.',
-  'Faster, safer project sync': 'Sincronización de proyectos más rápida y segura',
-  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
-    'Escanea solo las carpetas modificadas y protege los archivos locales ante errores de lectura o conflictos de nombres.',
-  'Linux AppImage & 3-OS polish': 'AppImage de Linux y mejoras en 3 SO',
-  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
-    'AppImage de Linux autónomo sin conexión, paginación más clara de proxies y servidores, y sincronización SSH fluida en Windows WSL2.',
+  'Stronger profile isolation (v14 image)': 'Mayor aislamiento de perfiles (imagen v14)',
+  'Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.':
+    'Subredes privadas por perfil, seriales de disco no vinculables, /proc oculto, sesiones SSH reforzadas e identificadores de hardware neutrales.',
+  'SSH Jump Host exits': 'Salidas SSH con Jump Host',
+  'Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.':
+    'Enruta salidas SSH Proxy a través de un bastión fijado con verificación independiente de claves de host y credenciales cifradas en la bóveda.',
+  'Cross-OS & 256 GiB profile bundles': 'Paquetes entre SO y discos de hasta 256 GiB',
+  'Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.':
+    'Transfiere datos de usuario entre macOS, Linux y Windows, o exporta discos dispersos de hasta 256 GiB con restauraciones de instantáneas más seguras.',
+  'Faster sync & safer recovery': 'Sincronización más rápida y recuperación segura',
+  'Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.':
+    'Escaneo de contenido más veloz, protección de archivos locales tras restaurar instantáneas y entornos Direct VPS más limpios.',
 }

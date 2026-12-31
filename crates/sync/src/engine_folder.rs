@@ -13,7 +13,8 @@
 use std::os::unix::fs::MetadataExt;
 
 use super::{Engine, Stop};
-use crate::classify::Folds;
+use crate::classify::{Folds, Sides};
+use crate::gitpolicy::{EntryKind, GitKind};
 use crate::names::fold;
 use crate::scan::{Folder, Scanner};
 use crate::tree::{Entry, Tree};
@@ -33,6 +34,14 @@ pub(super) enum OtherFolder {
     /// Taken for the project: the next cycle syncs it as a first sync, against
     /// what both sides hold alike.
     Taken,
+}
+
+/// Whether the stale pre-restore base has already been reset for this session.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RestoreBase {
+    #[default]
+    Pending,
+    Done,
 }
 
 /// The share of the base's files (outside git's own folders) another folder must
@@ -73,22 +82,99 @@ impl Engine {
             self.stopped(Stop::FolderGone);
             return false;
         }
-        if std::mem::take(&mut self.other) == OtherFolder::Taken {
+        if self.restore_blocked() {
+            return false;
+        }
+        let reset_for_restore = self.state.restore_pending && self.restore_base == RestoreBase::Pending;
+        if std::mem::take(&mut self.other) == OtherFolder::Taken || reset_for_restore {
             // As at a first sync: only what both sides hold alike is agreed, so
             // nothing is deleted in the machine and what differs is a conflict.
             let (host, guest) = (self.scanner.tree(), &self.guest);
-            self.state.base = host
+            let agreed = host
                 .iter()
                 .filter(|(p, e)| Entry::same(Some(e), guest.get(*p)))
                 .map(|(p, e)| (p.clone(), e.clone()))
                 .collect();
-            self.dirty = true;
+            self.replace_base(agreed);
+            if reset_for_restore {
+                self.restore_base = RestoreBase::Done;
+            }
         }
         if self.state.folder != self.scanner.folder() {
             self.state.folder = self.scanner.folder();
             self.dirty = true;
         }
         true
+    }
+
+    fn restore_blocked(&mut self) -> bool {
+        // A directory would displace the host file before its children arrive.
+        if !self.state.restore_pending {
+            return false;
+        }
+        self.host_git.refresh(&self.project.host_dir);
+        let blocked = {
+            let sides = Sides {
+                base: &self.state.base,
+                host: self.scanner.tree(),
+                guest: &self.guest,
+                host_folds: &self.host_folds,
+                guest_folds: &self.guest_folds,
+                host_only: &self.host_git.now.host_only,
+                accepted: &self.accepted,
+            };
+            self.scanner.tree().iter().find_map(|(path, entry)| {
+                if matches!(entry, Entry::Dir) || !matches!(self.guest.get(path), Some(Entry::Dir)) {
+                    return None;
+                }
+                if matches!(entry, Entry::File { size, .. } if *size > self.project.limits.max_file) {
+                    return None;
+                }
+                let kind = if matches!(entry, Entry::Symlink { .. }) {
+                    EntryKind::Symlink
+                } else {
+                    EntryKind::File
+                };
+                (sides.kind(path, kind) != GitKind::Never).then(|| path.clone())
+            })
+        };
+        if let Some(path) = blocked {
+            self.status.pending = 0;
+            self.status.error = Some(Stop::BothChanged { path });
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn finish_restore(&mut self, refused: usize, too_big: bool) {
+        let host_blocks = self.scanner.seen() != Folder::Same
+            || (self.scanner.unreadable()
+                && self
+                    .scanner
+                    .errors()
+                    .iter()
+                    .any(|p| tree_has_at_or_under(&self.guest, p)));
+        let guest_unreadable = self.guest_unreadable.unwrap_or(!self.guest_errors.is_empty());
+        let guest_blocks = guest_unreadable
+            && (self.guest_errors.is_empty()
+                || self
+                    .guest_errors
+                    .iter()
+                    .any(|p| tree_has_at_or_under(self.scanner.tree(), p)));
+        // Commit the generation and its base once the restore pass finishes cleanly.
+        if self.state.restore_pending
+            && !self.low_space
+            && self.status.error.is_none()
+            && !host_blocks
+            && !guest_blocks
+            && refused == 0
+            && !too_big
+        {
+            self.state.restore_pending = false;
+            self.dirty = true;
+            self.save();
+            self.state.restore_pending = self.dirty;
+        }
     }
 
     /// The base has files, and which folder they were read from was never
@@ -142,6 +228,17 @@ impl Engine {
         self.other = OtherFolder::Taken;
         true
     }
+}
+
+/// Whether `tree` contains `path` itself or any descendant under `path/`.
+fn tree_has_at_or_under(tree: &Tree, path: &str) -> bool {
+    if tree.contains_key(path) {
+        return true;
+    }
+    let prefix = format!("{path}/");
+    tree.range(prefix.clone()..)
+        .next()
+        .is_some_and(|(k, _)| k.starts_with(&prefix))
 }
 
 /// Whether the folder holds nothing the sync reads at its top.
@@ -222,5 +319,15 @@ mod tests {
         assert!(!is_the_project(&base, &Tree::new()));
         let only_git = tree(&[".git/HEAD", ".git/objects/x"]);
         assert!(is_the_project(&only_git, &tree(&[".git/HEAD", ".git/objects/x"])));
+    }
+
+    #[test]
+    fn tree_has_at_or_under_matches_exact_and_descendant_paths_only() {
+        let t = tree(&["src/lib.rs", "notes.txt", "dir-other/a"]);
+        assert!(tree_has_at_or_under(&t, "notes.txt"));
+        assert!(tree_has_at_or_under(&t, "src"));
+        assert!(tree_has_at_or_under(&t, "src/lib.rs"));
+        assert!(!tree_has_at_or_under(&t, "dir"));
+        assert!(!tree_has_at_or_under(&t, "only_unreadable"));
     }
 }

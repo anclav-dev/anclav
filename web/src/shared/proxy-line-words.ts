@@ -9,7 +9,7 @@ export function proxyLineWords(why: string): string {
     case 'scheme': return t('The proxy type must be http://, socks5://, socks5h:// or socks://.')
     case 'https': return t('https:// proxies are not supported: use http:// or socks5://.')
     case 'portMissing': return t('The line has no port: add it as host:port.')
-    case 'escape': return t('A % in the user or password needs two hex digits after it; a % itself is %25.')
+    case 'escape': return t('Encode #, /, ? and % in the user or password as %23, %2F, %3F and %25.')
     default: return t('The line is not like host:port, user:pass@host:port or host:port:user:pass.')
   }
 }

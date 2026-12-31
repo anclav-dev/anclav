@@ -157,21 +157,29 @@ impl<S: ProfileStore, H: HostInfo, V: SecretVault> ProfileService<'_, S, H, V> {
             return Ok(false);
         }
         let profile = locked.load()?;
-        with.snapshots
-            .purge_stale_temp_dirs(id)
-            .step("undo an interrupted snapshot step")?;
         let mounted = with.crypt.is_mounted(id);
         if profile.encrypted {
+            with.snapshots
+                .purge_stale_temp_dirs(id)
+                .step("undo an interrupted snapshot step")?;
             if mounted {
                 with.crypt.detach(id)?;
             }
             return Ok(mounted);
         }
-        if !mounted && !with.crypt.has_container(id) {
+        // Drop any leftover container from an interrupted encryption BEFORE
+        // snapshot cleanup: otherwise `has_any_live_disk` sees `vault.sparsebundle`
+        // as live and deletes `.pre-restore-backup-*` before the container is removed.
+        let had_container = mounted || with.crypt.has_container(id);
+        if had_container {
+            drop_interrupted_container(id, with.crypt)?;
+        }
+        with.snapshots
+            .purge_stale_temp_dirs(id)
+            .step("undo an interrupted snapshot step")?;
+        if !had_container {
             return Ok(false);
         }
-        // A plain profile with a container: an encryption cut short.
-        drop_interrupted_container(id, with.crypt)?;
         // The key it kept: no container is its own any more.
         if let Some(vault_id) = &profile.vault_id {
             let secrets = self.vault.get(vault_id).step("read the profile's secrets")?;

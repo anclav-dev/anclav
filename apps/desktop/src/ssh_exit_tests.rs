@@ -32,15 +32,14 @@ fn test_core(dir: &Path) -> Core {
 }
 
 fn ssh_input(host: &str, port: Option<u16>, user: &str) -> ExitInput {
-    ExitInput {
-        kind: "ssh".into(),
-        host: Some(host.into()),
-        port,
-        user: Some(user.into()),
-        host_key: Some(SAMPLE_HOST_KEY.into()),
-        private_key: Some(SAMPLE_PRIVATE_KEY.into()),
-        ..ExitInput::default()
-    }
+    let mut input = ExitInput::default();
+    input.kind = "ssh".into();
+    input.host = Some(host.into());
+    input.port = port;
+    input.user = Some(user.into());
+    input.host_key = Some(SAMPLE_HOST_KEY.into());
+    input.private_key = Some(SAMPLE_PRIVATE_KEY.into());
+    input
 }
 
 #[test]
@@ -61,10 +60,8 @@ fn ssh_exit_input_builds_valid_exit_and_redacts_debug() {
         "{formatted}"
     );
 
-    let empty_secrets = ExitInput {
-        kind: "ssh".into(),
-        ..ExitInput::default()
-    };
+    let mut empty_secrets = ExitInput::default();
+    empty_secrets.kind = "ssh".into();
     let formatted_none = format!("{empty_secrets:?}");
     assert!(formatted_none.contains("private_key: None"), "{formatted_none}");
     assert!(formatted_none.contains("passphrase: None"), "{formatted_none}");
@@ -266,14 +263,12 @@ fn an_exit_from_a_saved_server_gets_its_own_key_never_the_servers_login_key() {
     assert!(!prefill_json.to_string().contains("BEGIN OPENSSH"));
     assert!(!prefill_json.to_string().contains("id_ed25519"));
 
-    let input = ExitInput {
-        kind: "ssh".into(),
-        host: Some("jump.example.com".into()),
-        port: Some(2222),
-        user: Some("deploy".into()),
-        from_server_id: Some(sid.to_string()),
-        ..ExitInput::default()
-    };
+    let mut input = ExitInput::default();
+    input.kind = "ssh".into();
+    input.host = Some("jump.example.com".into());
+    input.port = Some(2222);
+    input.user = Some("deploy".into());
+    input.from_server_id = Some(sid.to_string());
     let made = std::cell::RefCell::new(Vec::new());
     let Exit::Ssh(resolved) =
         resolve_ssh_exit_with(Some(&core), &input, &Exit::None, &exit_key_for(&made)).unwrap()
@@ -325,15 +320,13 @@ fn an_exit_from_a_keychain_server_never_carries_the_keychain_login_key() {
     assert_eq!(prefill.host_key, None);
     assert_eq!(prefill.fingerprint, None);
 
-    let input = ExitInput {
-        kind: "ssh".into(),
-        host: Some("vps.example.com".into()),
-        port: Some(22),
-        user: Some("anclav".into()),
-        host_key: Some(SAMPLE_HOST_KEY.into()),
-        from_server_id: Some(sid.to_string()),
-        ..ExitInput::default()
-    };
+    let mut input = ExitInput::default();
+    input.kind = "ssh".into();
+    input.host = Some("vps.example.com".into());
+    input.port = Some(22);
+    input.user = Some("anclav".into());
+    input.host_key = Some(SAMPLE_HOST_KEY.into());
+    input.from_server_id = Some(sid.to_string());
     let made = std::cell::RefCell::new(Vec::new());
     let Exit::Ssh(resolved) =
         resolve_ssh_exit_with(Some(&core), &input, &Exit::None, &exit_key_for(&made)).unwrap()

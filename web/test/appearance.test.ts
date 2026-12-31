@@ -104,7 +104,7 @@ describe('appearance state and CSS variable derivation', () => {
     assert.equal(cleaned.popups, 'keep')
   })
 
-  it('leaves t3.css and :root untouched for anclav defaults and derives full palette when customized', () => {
+  it('leaves theme.css and :root untouched for anclav defaults and derives full palette when customized', () => {
     const def = appearanceVars(DEFAULT_APPEARANCE, false)
     assert.equal(def.motion, '')
     assert.ok(Object.values(def.vars).every(v => v === ''), 'defaults must leave :root untouched')
@@ -139,7 +139,7 @@ describe('appearance state and CSS variable derivation', () => {
   })
 
   it('keeps background and sidebar/panels customization completely independent', () => {
-    // Surface-only override leaves outer canvas on t3.css default.
+    // Surface-only override leaves outer canvas on theme.css default.
     const surfaceOnly = appearanceVars({
       ...DEFAULT_APPEARANCE,
       colors: { background: '', surface: '#1e2030', foreground: '', accent: '' },

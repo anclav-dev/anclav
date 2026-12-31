@@ -2,11 +2,11 @@
 //! the device or the exit, new identifiers, delete. Each is a thin call into the
 //! same use cases the command line runs.
 
+use crate::AppHandle;
 use anclav_app::{ActivityLog, AppError, ExitFor, HostBuildTrustStore, RuntimeStatus, ServerAutoStartStore};
 use anclav_domain::{Exit, Location, Profile, ProfileColor, ProfileIcon, ProfileId, ProxyKind};
 use anclav_runtime_krun::HostMarkers;
 use rand::rng;
-use crate::AppHandle;
 
 use crate::core::Core;
 pub use crate::device_views::{DeviceChange, apply};
@@ -270,6 +270,7 @@ pub async fn new_device(app: AppHandle, id: String) -> CommandResult<ProfileDeta
 pub async fn set_exit(app: AppHandle, id: String, exit: ExitInput) -> CommandResult<ProfileDetail> {
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
+        let jump_pick = exit.jump.as_ref().and_then(|j| j.private_key_token.clone());
         let picked_key = exit.private_key_token.clone();
         let svc = shared.core.profile_service();
         let profile = shared.core.profile(&id)?;
@@ -293,7 +294,7 @@ pub async fn set_exit(app: AppHandle, id: String, exit: ExitInput) -> CommandRes
         // The old exit's key line goes from its server; one out of reach keeps it.
         let _ = shared.core.servers().retire_exit_key(&saved, &exit);
         // A key picked from a file is kept in the exit now: drop the pick.
-        if let Some(token) = &picked_key {
+        for token in picked_key.iter().chain(jump_pick.iter()) {
             crate::ssh_key_picks::forget(token);
         }
         changed(app, shared, &profile.id);

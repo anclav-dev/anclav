@@ -1,4 +1,4 @@
-/* A file of the machine, read only (veil's file view): a head with its name,
+/* A file of the machine, read-only preview: a head with its name,
    size and format, «Copy», wrapping and — for Markdown — «Text | View»; its
    text with line numbers and colours by format, a part at a time with «Show
    more» (hidden characters shown by their codes); or an image from memory.

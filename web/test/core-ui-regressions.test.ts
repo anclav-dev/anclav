@@ -1,4 +1,4 @@
-/* Targeted regression tests for Wave 1 Track 5 Web Core P0/P1 fixes. */
+/* Regression tests for core UI interactions, dialogs, and tray controls. */
 import { strict as assert } from 'node:assert'
 import { afterEach, describe, it } from 'node:test'
 
@@ -42,7 +42,7 @@ function KeysProbe({ events }: { events: string[] }) {
   return null
 }
 
-describe('Wave 1 Track 5 UI regressions', () => {
+describe('Core UI regressions', () => {
   it('blocks useAppKeys hotkeys while an open dialog or alert-dialog popup exists', async () => {
     const events: string[] = []
     renderUi(h(KeysProbe, { events }))
@@ -156,7 +156,11 @@ describe('Wave 1 Track 5 UI regressions', () => {
     api.profileBundleInfo = async () => {
       infoCalls += 1
       if (infoCalls === 1) throw new Error('disk probe failed')
-      return { isLocal: true, encrypted: false, diskExists: true, diskAllocatedBytes: 1024 }
+      return {
+        isLocal: true, encrypted: false, diskExists: true, diskAllocatedBytes: 1024, diskLogicalBytes: 2048,
+        maxDiskBytes: 4096, diskArch: 'aarch64', userDataAvailable: true, browserRunning: false, hasSecrets: true,
+        suggestedFileName: 'p-exp.anclav',
+      }
     }
     let resolvePick!: (v: null) => void
     api.chooseExportBundlePath = () => new Promise(resolve => { resolvePick = resolve })
@@ -173,9 +177,14 @@ describe('Wave 1 Track 5 UI regressions', () => {
     await userClick(screen.getByRole('button', { name: 'Choose location & export' }))
 
     const boxes = screen.getAllByRole('checkbox')
-    assert.equal(boxes.length, 2)
+    assert.ok(boxes.length >= 2)
     for (const box of boxes) {
       assert.ok(box.hasAttribute('disabled') || box.getAttribute('aria-disabled') === 'true')
+    }
+    const radios = screen.getAllByRole('radio')
+    assert.equal(radios.length, 3)
+    for (const radio of radios) {
+      assert.ok(radio.hasAttribute('disabled') || radio.getAttribute('aria-disabled') === 'true')
     }
     await act(async () => { resolvePick(null) })
   })

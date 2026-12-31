@@ -42,7 +42,7 @@ fn account_endpoints_are_refused_without_asking_the_provider() {
     ] {
         let mut client = UnixStream::connect(&sock).unwrap();
         let req = format!(
-            "{line} HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth} anclav-proxy-{}\r\nContent-Length: 0\r\n\r\n",
+            "{line} HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth} sk-local-{}\r\nContent-Length: 0\r\n\r\n",
             handle.token()
         );
         client.write_all(req.as_bytes()).unwrap();

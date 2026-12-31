@@ -70,6 +70,21 @@ pub(super) fn format_endpoint_label(user: &str, host: &str, port: u16) -> String
     }
 }
 
+/// Canonicalizes a validated SSH host: DNS names are lowercased, IPv6 literals
+/// are normalized to RFC 5952 form, and IPv4-mapped IPv6 literals
+/// (`::ffff:a.b.c.d`) are collapsed to their canonical IPv4 form so routing and
+/// login-user checks cannot be bypassed with alternate spellings.
+pub(super) fn canonicalize_ssh_host(host: &str) -> String {
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V6(v6)) => v6
+            .to_ipv4_mapped()
+            .map_or(IpAddr::V6(v6), IpAddr::V4)
+            .to_string(),
+        Ok(IpAddr::V4(v4)) => v4.to_string(),
+        Err(_) => host.to_ascii_lowercase(),
+    }
+}
+
 /// Validates an SSH hostname or IP address without brackets.
 pub fn validate_ssh_host(host: &str) -> Result<(), SshExitError> {
     if host.is_empty() || host.len() > SSH_HOST_MAX || host.starts_with('-') || host.trim() != host {
@@ -143,12 +158,29 @@ pub fn validate_ssh_host_key(key: &str) -> Result<(String, String), SshExitError
     let Ok(blob) = BASE64_STD.decode(b64) else {
         return Err(SshExitError::InvalidHostKey);
     };
-    if blob.is_empty() {
+    if !has_matching_rfc4253_header(&blob, key_type) {
         return Err(SshExitError::InvalidHostKey);
     }
     let digest = Sha256::digest(&blob);
     let fingerprint = format!("SHA256:{}", BASE64_NO_PAD.encode(digest));
     Ok((format!("{key_type} {b64}"), fingerprint))
+}
+
+/// Checks that an OpenSSH public-key wire blob starts with the RFC 4253
+/// big-endian u32 length-prefixed algorithm name matching `key_type`, followed
+/// by non-empty key material.
+fn has_matching_rfc4253_header(blob: &[u8], key_type: &str) -> bool {
+    let Some((len_bytes, rest)) = blob.split_at_checked(4) else {
+        return false;
+    };
+    let Ok(len_arr) = <[u8; 4]>::try_from(len_bytes) else {
+        return false;
+    };
+    let Ok(algo_len) = usize::try_from(u32::from_be_bytes(len_arr)) else {
+        return false;
+    };
+    let expected = key_type.as_bytes();
+    algo_len == expected.len() && rest.len() > algo_len && &rest[..algo_len] == expected
 }
 
 /// Computes the OpenSSH `SHA256:<base64>` fingerprint of a valid public host key line.
@@ -205,7 +237,7 @@ pub fn parse_ssh_exit_url(url: &str) -> Result<(String, String, u16), SshExitErr
     }
     validate_ssh_user(user)?;
     let (host, port) = parse_ssh_hostport(hostport)?;
-    Ok((user.to_owned(), host.to_ascii_lowercase(), port))
+    Ok((user.to_owned(), canonicalize_ssh_host(host), port))
 }
 
 fn parse_ssh_hostport(hostport: &str) -> Result<(&str, u16), SshExitError> {

@@ -57,11 +57,11 @@ describe('the start screen', () => {
       refreshProfiles()
       const view = renderUi(h(StartGate, { windowsDesktop: false, minShowMs: 30, exitMs: 180 }))
       await waitFor(() => assert.ok(Boolean(view.container.querySelector('[data-start-exiting]'))))
-      const veil = view.container.querySelector('[data-start-exiting]') as HTMLElement
-      assert.ok(veil.className.includes('pointer-events-none'))
-      assert.ok(veil.className.includes('opacity-0'))
-      assert.ok(veil.className.includes('transition-[opacity,scale]'))
-      assert.equal(veil.hasAttribute('data-start-screen'), false)
+      const overlay = view.container.querySelector('[data-start-exiting]') as HTMLElement
+      assert.ok(overlay.className.includes('pointer-events-none'))
+      assert.ok(overlay.className.includes('opacity-0'))
+      assert.ok(overlay.className.includes('transition-[opacity,scale]'))
+      assert.equal(overlay.hasAttribute('data-start-screen'), false)
       await waitFor(() => assert.equal(Boolean(view.container.querySelector('[data-start-exiting]')), false))
       view.unmount()
     } finally {

@@ -165,7 +165,7 @@ fn editing_a_saved_proxy_applies_on_boot_and_marks_running_machine_stale() {
     assert!(!machines.since_boot(&current, &status).unwrap().exit);
 
     // Editing the saved proxy marks the running machine as needing a restart.
-    svc.update(&saved.id, input("5.6.7.8", 1081, Some("u"), None))
+    svc.update(&saved.id, input("5.6.7.8", 1081, Some("u"), Some("new")))
         .unwrap();
     assert!(machines.since_boot(&current, &status).unwrap().exit);
 }
@@ -391,3 +391,6 @@ fn a_pasted_line_that_is_a_saved_proxy_is_checked_through_its_users_hop() {
         [BootEntry::Socks5(hop), BootEntry::Direct]
     );
 }
+
+#[path = "proxy_credentials_tests.rs"]
+mod credentials;

@@ -323,16 +323,16 @@ export const jaOverview: Record<string, string> = {
   "What's new in {version}": '{version} の新機能',
   'Your profiles and settings are preserved. Here is what changed in this update:':
     'プロファイルと設定はすべて保持されています。今回の主なアップデート：',
-  '1-click local VPN & proxy detection': 'ローカル VPN・プロキシをワンクリック検出',
-  'Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.':
-    'プロファイルのネットワーク設定や設定画面から、稼働中のローカル SOCKS5 / HTTP VPN ブリッジを即座に検出できます。',
-  'Control SSH auto-start': 'SSH 再接続時の自動起動を制御',
-  'Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.':
-    'エディターの再接続で停止中のローカル VM が意図せず起動するのを防ぎ、起動元をジャーナルに明確に表示します。',
-  'Faster, safer project sync': 'より高速で安全なプロジェクト同期',
-  'Scans only changed folders per batch and protects local files after guest read errors or name clashes.':
-    '変更されたフォルダーのみをバッチ走査し、ゲスト側の読み取りエラーや名前衝突時にローカルファイルを保護します。',
-  'Linux AppImage & 3-OS polish': 'Linux AppImage 対応と 3 OS 最適化',
-  'Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.':
-    'オフライン起動対応の独立型 Linux AppImage、プロキシ・サーバー一覧のページング改善、Windows WSL2 の SSH 同期強化。',
+  'Stronger profile isolation (v14 image)': 'プロファイル分離の強化（v14 イメージ）',
+  'Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.':
+    'プロファイル別のプライベートサブネット、紐付け不能なディスクシリアル、/proc 隠蔽、強化された SSH セッション、中立なハードウェア識別子。',
+  'SSH Jump Host exits': 'SSH Jump Host 経由の出口',
+  'Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.':
+    'ピン留めされた踏み台ホスト経由で SSH プロキシ出口をルーティングし、各ホップのホスト鍵検証と暗号化ボールト管理を行います。',
+  'Cross-OS & 256 GiB profile bundles': 'クロス OS 移行と 256 GiB バンドル',
+  'Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.':
+    'macOS・Linux・Windows 間でユーザーデータを移行でき、最大 256 GiB のスパースディスク出力と安全なスナップショット復元に対応しました。',
+  'Faster sync & safer recovery': '同期の高速化と安全なリカバリ',
+  'Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.':
+    'コンテンツ走査の高速化、スナップショット復元後のホスト側ファイル保護、Direct VPS 環境のさらなるクリーン化。',
 }

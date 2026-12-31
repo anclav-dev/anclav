@@ -1,4 +1,4 @@
-/* The app's places (veil's `lib/tabs.ts`, our items): what the sidebar
+/* The app's top-level places: what the sidebar
    lists and the address (`#settings/<section>`, `#components`,
    `#profile/<id>/<view>`) names. Opening a profile is not a place of its own:
    it is the Overview's page of that profile, so the Overview row is not

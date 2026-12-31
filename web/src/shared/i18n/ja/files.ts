@@ -58,7 +58,7 @@ export const jaFiles: Record<string, string> = {
   'Copied': 'コピーしました',
   'Copied the part shown: {shown}': '表示中の部分をコピーしました：{shown}',
   'Image\u0004picture': '画像',
-  // The tree and the open files (veil's «Files»).
+  // The file tree and open files.
   'Reload the files': 'ファイルを再読み込み',
   'Files of the machine': 'マシンのファイル',
   'Nothing in the open folders.': '開いているフォルダに項目はありません。',

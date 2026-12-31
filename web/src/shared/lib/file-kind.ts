@@ -1,4 +1,4 @@
-/* What kind a file is by its name, for its icon (veil's `lib/fileTree.ts`):
+/* What kind a file is by its name, for its icon:
    code, data, text, a style sheet, an image, a script, a config, a lock, an
    archive. */
 

@@ -128,3 +128,24 @@ fn another_profiles_browser_data_is_never_taken_over() {
     assert!(refused.contains("profile shop"), "{refused}");
     assert!(home.join(BROWSER_DATA_DIR).exists(), "nothing of it was removed");
 }
+
+#[test]
+fn forgetting_a_direct_profile_also_cleans_legacy_harness_root_and_symlinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let sys_bin = dir.path().join("sys-bin");
+    fs::create_dir_all(&sys_bin).unwrap();
+    let legacy_bin = home.join(LEGACY_HARNESSES_DIR).join("codex/1.0/codex");
+    fs::create_dir_all(legacy_bin.parent().unwrap()).unwrap();
+    fs::write(&legacy_bin, "#!/bin/sh\n").unwrap();
+    fs::create_dir_all(home.join(BIN_DIR)).unwrap();
+    std::os::unix::fs::symlink(&legacy_bin, home.join(BIN_DIR).join("codex")).unwrap();
+    std::os::unix::fs::symlink(&legacy_bin, sys_bin.join("codex")).unwrap();
+
+    forget_home_with_system_bin(&home, &sys_bin).unwrap();
+
+    assert!(fs::symlink_metadata(home.join(BIN_DIR).join("codex")).is_err());
+    assert!(fs::symlink_metadata(sys_bin.join("codex")).is_err());
+    assert!(!home.join(LEGACY_HARNESSES_DIR).exists());
+    assert!(!home.join(".local/share/anclav").exists());
+}

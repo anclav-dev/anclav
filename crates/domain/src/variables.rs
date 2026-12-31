@@ -7,6 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const NAME_MAX: usize = 64;
 const VALUE_MAX: usize = 4096;
@@ -121,10 +122,18 @@ impl TryFrom<String> for SecretValue {
 }
 
 impl From<SecretValue> for String {
-    fn from(v: SecretValue) -> Self {
-        v.0
+    fn from(mut v: SecretValue) -> Self {
+        std::mem::take(&mut v.0)
     }
 }
+
+impl Drop for SecretValue {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for SecretValue {}
 
 impl From<crate::provider::ApiKey> for SecretValue {
     fn from(k: crate::provider::ApiKey) -> Self {
@@ -172,7 +181,9 @@ mod tests {
 
     #[test]
     fn values_are_one_visible_line_and_never_shown() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
         let v = SecretValue::try_from("hf_aB+c/d=e@f".to_owned()).unwrap();
+        wiped_on_drop(&v);
         assert_eq!(format!("{v:?}"), "SecretValue(***)");
         for bad in ["", "a b", "a\nb", "é", &"x".repeat(4097)] {
             assert_eq!(

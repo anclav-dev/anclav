@@ -58,8 +58,8 @@ fn a_new_profile_boots_without_the_browser_and_gets_it_once_installed_and_restar
     let plan = last_plan(&runtime);
     assert_eq!(plan.browser_layer, None, "no layer attached");
     assert!(
-        has_opener(&plan),
-        "BROWSER is always set so sign-in URLs reach the host prompt"
+        !has_opener(&plan),
+        "BROWSER is omitted when the browser component is off"
     );
     let err = browser
         .open(&p.id, None, &mut StdRng::seed_from_u64(2))

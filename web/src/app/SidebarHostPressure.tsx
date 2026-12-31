@@ -1,4 +1,4 @@
-/* T3 Code-style host pressure alert for the sidebar footer and folded rail.
+/* Host pressure alert for the sidebar footer and folded rail.
    Hidden while host RAM, CPU, and disk are calm or dismissed; surfaces a
    compact warning row (expanded) or badged rail icon (folded) whose popover
    says whose load it is (anclav's machines, other programs, or both), lists

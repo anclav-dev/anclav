@@ -66,8 +66,27 @@ fn a_sleep_shows_ends_when_asked_and_init_and_the_agent_stay() {
     let said = refused(&e, &["process", "kill", ID, agent_pid]);
     assert!(said.contains("cannot be ended"), "{said}");
     views(&e);
-    cost(&e, agent_pid);
+    hidden_from_user(&e, agent_pid);
     e.ok(&["stop", ID]);
+}
+
+/// The guest mounts `/proc` with `hidepid=invisible,gid=proc`: an unprivileged
+/// SSH session sees neither PID 1 nor the root `guest-agent`, while the host's
+/// `anclav process ls` views continue to work over vsock.
+fn hidden_from_user(e: &Anclav, agent_pid: &str) {
+    let check = e.ok(&[
+        "ssh",
+        ID,
+        &format!(
+            "test ! -e /proc/1 && test ! -e /proc/{agent_pid} && echo hidden; \
+             mount | grep ' on /proc '"
+        ),
+    ]);
+    assert!(check.lines().next() == Some("hidden"), "hidepid missing:\n{check}");
+    assert!(
+        check.contains("hidepid=invisible"),
+        "expected hidepid=invisible in /proc mount:\n{check}"
+    );
 }
 
 /// The value of `key=` on `line`, when it was read.
@@ -119,50 +138,4 @@ fn views(e: &Anclav) {
         "{cpu}"
     );
     assert!(cpu.lines().any(|l| number(l, "wakeups=").is_some()), "{cpu}");
-}
-
-/// The agent's processor time so far (ticks) and its resident memory (kB).
-fn agent_use(e: &Anclav, pid: &str) -> (u64, u64) {
-    let out = e.ok(&[
-        "ssh",
-        ID,
-        &format!("cat /proc/{pid}/stat; grep VmRSS /proc/{pid}/status"),
-    ]);
-    let stat = out.lines().next().unwrap_or_default();
-    let rest: Vec<&str> = stat
-        .rsplit_once(')')
-        .map_or("", |r| r.1)
-        .split_whitespace()
-        .collect();
-    let ticks = rest[11].parse::<u64>().unwrap() + rest[12].parse::<u64>().unwrap();
-    let rss = out
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
-        .unwrap_or(0);
-    (ticks, rss)
-}
-
-/// What each view costs the agent: its processor time over 20 samples (the
-/// guest's clock ticks are 100 a second), and its memory after them.
-fn cost(e: &Anclav, pid: &str) {
-    const SAMPLES: &str = "20";
-    let (t0, _) = agent_use(e, pid);
-    std::thread::sleep(Duration::from_secs(20));
-    let (t1, rss) = agent_use(e, pid);
-    eprintln!("PM-COST unwatched: {} ticks in 20 s, rss {rss} kB", t1 - t0);
-    for view in [None, Some("cpu"), Some("memory"), Some("disk"), Some("network")] {
-        let (before, _) = agent_use(e, pid);
-        let mut args = vec!["process", "ls", ID, "--samples", SAMPLES];
-        if let Some(v) = view {
-            args.extend(["--view", v]);
-        }
-        e.ok(&args);
-        let (after, rss) = agent_use(e, pid);
-        eprintln!(
-            "PM-COST {}: {} ticks over {SAMPLES} samples, rss {rss} kB",
-            view.unwrap_or("basic"),
-            after - before
-        );
-    }
 }

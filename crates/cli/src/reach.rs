@@ -38,6 +38,7 @@ pub(crate) fn check_with(
         .default_entry;
     let ssh_sock = ctx.layout.run(id).join(anclav_vmm_protocol::ENTRY_SSH_SOCKET);
     let svc = anclav_app::ReachService {
+        servers: &ctx.servers,
         store: &ctx.profiles,
         vault: &*ctx.vault,
         exits,

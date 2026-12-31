@@ -243,6 +243,13 @@ export function ExitInlineDetails({
     )
   }
   if (value === 'ssh') {
+    if (placedOn === '') {
+      return (
+        <p className="text-xs text-muted-foreground">
+          {t('Choose a server first to configure the SSH Proxy exit.')}
+        </p>
+      )
+    }
     return (
       <NewProfileSshBox
         servers={servers}

@@ -1,4 +1,4 @@
-/* Wave 1 Track 6 regression tests (Audits 3, 5, 6 — Profile & Settings):
+/* Regression tests for Profile & Settings error handling, retries, and dialogs:
    - MoveSecretsDialog loadError vs moveError + working Retry on non-CoreError
    - BrowserSection browserRestart + load-error Retry
    - BrowserLoginsCard profile-switch isolation + error Retry
@@ -98,7 +98,7 @@ async function pickCombo(label: string, optionName: string) {
   await userPress(await screen.findByRole('option', { name: optionName }))
 }
 
-describe('Wave 1 Track 6 — Profile & Settings P0/P1 fixes', () => {
+describe('Profile & Settings regressions', () => {
   it('MoveSecretsDialog shows load error + enabled Retry on plain Error rejection and recovers', async () => {
     let calls = 0
     api.secretsToMove = async () => {

@@ -32,7 +32,7 @@ fn both_sides_end_up_the_same_and_a_restart_copies_nothing_again() {
         !p.guest().join("escape").exists(),
         "a link out of the project stays"
     );
-    assert_eq!(engine.status().to_string(), "synced, not synced 1");
+    assert_eq!(engine.status().to_string(), "synced, external links 1");
     assert_eq!(engine.status().files, 2, "main.rs and run.sh");
 
     // The guest writes, the host follows; a delete and a rename go both ways.
@@ -287,4 +287,38 @@ fn cycles_while_an_agent_works_do_not_rewrite_the_state_and_a_crash_copies_nothi
     let c = engine.cycle(&mut conn, 0, Changes::All, Changes::All).unwrap();
     assert_eq!(c.changes, 0, "a base that is behind copies nothing again");
     assert_eq!(read(&p.host.join("src/f49.rs")), "edit 49");
+}
+
+#[test]
+fn incremental_status_tracks_file_kinds_and_conflict_names_across_restarts() {
+    let p = Pair::new();
+    let conflict = "a.conflict-host-20260101-000000";
+    let path = p.host.join(conflict);
+    write(&p.host.join("keep"), "unchanged");
+    write(&path, "original");
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    Pair::settle(&mut engine, &mut conn);
+    engine.save();
+    drop(conn);
+
+    let mut engine = Engine::new(p.project.clone());
+    let mut conn = p.conn();
+    let mut sync = |files, conflicts: &[&str]| {
+        let changed = Changes::Paths([conflict.to_owned()].into());
+        let cycle = engine.cycle(&mut conn, 0, changed, Changes::Nothing).unwrap();
+        assert_eq!(cycle.refused, 0);
+        assert_eq!(engine.status().files, files);
+        assert_eq!(engine.status().conflicts, conflicts);
+    };
+    sync(2, &[conflict]);
+    write(&path, "edited content");
+    sync(2, &[conflict]);
+    fs::remove_file(&path).unwrap();
+    symlink("keep", &path).unwrap();
+    sync(1, &[conflict]);
+    fs::remove_file(&path).unwrap();
+    sync(1, &[]);
+    write(&path, "back");
+    sync(2, &[conflict]);
 }

@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-accounts"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anyhow",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-app"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "rand 0.9.5",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-cli"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-desktop"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-domain"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-agent"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-accounts",
  "anclav-domain",
@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-guest-protocol"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "serde",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-bridge"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-build"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "hex",
  "landlock",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-host-program"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "rustix",
  "tempfile",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-net"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-host-program",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-proc-detail"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "netlink-packet-core",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-reach"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-release"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-remote-helper"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-accounts",
  "anclav-domain",
@@ -456,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-runtime-krun"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-ssh"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-store-fs"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -492,6 +492,7 @@ dependencies = [
  "argon2",
  "base64 0.22.1",
  "chacha20poly1305",
+ "ext4-view",
  "flate2",
  "hkdf",
  "libc",
@@ -503,6 +504,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "toml 0.8.2",
@@ -511,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-sync"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-host-program",
@@ -519,6 +521,7 @@ dependencies = [
  "caseless",
  "flate2",
  "libc",
+ "memchr",
  "notify",
  "rustix",
  "serde",
@@ -532,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -555,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-client"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-app",
  "anclav-domain",
@@ -573,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-vmm-protocol"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-guest-protocol",
@@ -586,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-bridge"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -597,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-cli-shim"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-win-host",
  "windows-sys 0.60.2",
@@ -606,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-host"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-win-bridge",
  "base64 0.22.1",
@@ -625,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "anclav-win-setup"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-win-host",
  "rfd",
@@ -1627,6 +1630,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2467,6 +2485,16 @@ checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
 dependencies = [
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "ext4-view"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ecf6379b7cfeace5e109ccc51955afc05f5f7f2466ae0cf2697bda46afd01e6"
+dependencies = [
+ "bitflags 2.13.2",
+ "crc",
 ]
 
 [[package]]
@@ -6812,6 +6840,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.12.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9697,7 +9735,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "anclav-domain",
  "anclav-release",

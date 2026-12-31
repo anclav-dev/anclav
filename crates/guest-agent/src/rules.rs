@@ -89,9 +89,14 @@ pub fn drop_old_sources_list(old: Option<&str>, ours: Option<&str>) -> bool {
 /// What an ssh login prints before the shell: the machine's «message of the
 /// day» (`/etc/motd`) and the kernel line a PAM module builds from
 /// `/etc/update-motd.d`. The terminal's own greeting is all a session shows
-/// (ADR 0012), so both go, and sshd's own motd stays off.
+/// (ADR 0012), so both go, sshd's own motd stays off, and sshd routes logins
+/// through `ForceCommand` so `/etc/passwd` keeps standard `/bin/bash`.
+pub const SESSION_SHELL: &str = "/usr/lib/guest-agent/session-shell";
+pub const SSHD_CONFIG_DIR: &str = "/etc/ssh/sshd_config.d";
+pub const SSHD_DIR_MODE: u32 = 0o700;
+pub const SSHD_FILE_MODE: u32 = 0o600;
 pub const SSHD_LOGIN_FILE: &str = "/etc/ssh/sshd_config.d/60-login.conf";
-pub const SSHD_LOGIN_TEXT: &str = "PrintMotd no\n";
+pub const SSHD_LOGIN_TEXT: &str = "PrintMotd no\nForceCommand /usr/lib/guest-agent/session-shell\n";
 pub const MOTD: &str = "/etc/motd";
 const MOTD_TEXT: &str = "\nThe programs included with the Debian GNU/Linux system are free software;\n\
 the exact distribution terms for each program are described in the\n\
@@ -174,6 +179,44 @@ pub fn replace_opener(at: &AtOpener, exe: &Path) -> bool {
     }
 }
 
+/// Whether `at` is a symlink pointing to an agent binary (safe to remove when a
+/// feature is disabled without touching a user-owned file or link).
+pub fn is_agent_link(at: &AtOpener) -> bool {
+    matches!(
+        at,
+        AtOpener::Link(target) if target.file_name().is_some_and(|name| name == AGENT_NAME)
+    )
+}
+
+/// Updates the `/` mount line in `/etc/fstab` to `root_line`, preserving any
+/// other entries (such as `/proc` mounted with `hidepid=invisible`).
+pub fn update_fstab(existing: &str, root_line: &str) -> String {
+    let mut out = String::new();
+    let mut replaced = false;
+    for line in existing.lines() {
+        let trimmed = line.trim();
+        let is_root = !trimmed.starts_with('#') && trimmed.split_whitespace().nth(1) == Some("/");
+        if is_root {
+            if !replaced {
+                out.push_str(root_line);
+                out.push('\n');
+                replaced = true;
+            }
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !replaced {
+        let mut prefixed = String::with_capacity(root_line.len() + 1 + out.len());
+        prefixed.push_str(root_line);
+        prefixed.push('\n');
+        prefixed.push_str(&out);
+        return prefixed;
+    }
+    out
+}
+
 /// Where every session's variables go. Plain names any Debian machine might have
 /// and no comment inside: the files are the same in every profile with the same
 /// presets, so nothing in them should point at how they came to be.
@@ -217,7 +260,7 @@ pub fn session_files(vars: &[EnvVar]) -> [SessionFile; 4] {
     let file = |path, content, mode| SessionFile { path, content, mode };
     [
         file(PROFILE_FILE, profile, None),
-        file(SSHD_FILE, sshd, None),
+        file(SSHD_FILE, sshd, Some(SSHD_FILE_MODE)),
         file(SYSTEMD_FILE, systemd, None),
         file(SUDOERS_FILE, sudo, Some(SUDOERS_MODE)),
     ]

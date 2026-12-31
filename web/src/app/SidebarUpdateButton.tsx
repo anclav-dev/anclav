@@ -1,4 +1,4 @@
-/* T3 Code / Orca-inspired in-app update control for the sidebar footer.
+/* In-app update control for the sidebar footer.
    Quietly hidden when up-to-date or dismissed; surfaces a compact Carbon row
    for available (with hover/click summary popover), downloading (slim 2 px
    progress bar + cancel), verifying, 1-click «Restart to update» (running VMs

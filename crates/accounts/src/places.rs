@@ -2,9 +2,9 @@
 //! under the home, or in the folder a tool's own variable names
 //! (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, …; `SignIn::folder`).
 //! The machine sets none of them; the person may, in their shell's startup
-//! files, so those are read the way a login shell would export them (as Orca
-//! reads `CODEX_HOME`: `shell-startup-env.ts`). Only a plain absolute path
-//! counts; anything a shell would have to run or look up leaves the default.
+//! files, so those are read the way a login shell would export them. Only a
+//! plain absolute path counts; anything a shell would have to run or look up
+//! leaves the default.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

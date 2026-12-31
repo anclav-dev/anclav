@@ -1,5 +1,5 @@
 /* Tab-only calm static theme-adaptive focus ring (`shared/lib/tab-focus.ts`,
-   `styles/t3.css`, `styles/design-tokens.css`, `shared/color-math.ts`): zero
+   `styles/theme.css`, `styles/design-tokens.css`, `shared/color-math.ts`): zero
    outline on click or programmatic open, neutral gray `--ring-tab` (never
    accent/orange) revealed statically on `Tab` with no pulsing animation. */
 import './dom.ts'
@@ -131,11 +131,11 @@ describe('tab-focus state machine', () => {
 describe('tab-focus CSS tokens, theme derivation, and reduced motion', () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
-  it('never maps --ring to --primary in t3.css or accent colour in color-math.ts', () => {
-    const t3 = read('../src/styles/t3.css')
-    assert.match(t3, /--ring:\s*transparent;/)
-    assert.doesNotMatch(t3, /--ring:\s*var\(--primary\)/)
-    assert.match(t3, /--ring-tab:\s*color-mix\(/)
+  it('never maps --ring to --primary in theme.css or accent colour in color-math.ts', () => {
+    const theme = read('../src/styles/theme.css')
+    assert.match(theme, /--ring:\s*transparent;/)
+    assert.doesNotMatch(theme, /--ring:\s*var\(--primary\)/)
+    assert.match(theme, /--ring-tab:\s*color-mix\(/)
 
     // Custom accent alone must never override --ring or tint --ring-tab.
     const accentOnly = derivedColorVars({ background: '', surface: '', foreground: '', accent: '#10b981' }, false)

@@ -1,5 +1,5 @@
 /* Unified diff parser, whitespace filter, word-level LCS diff, and split-row
-   builder for the Veil/Pierre-style DiffView. Pure TypeScript, zero DOM,
+   builder for DiffView. Pure TypeScript, zero DOM,
    safe against adversarial diff lines (body lines starting with `---`/`+++`
    are never mistaken for file headers). */
 import type { Run } from './highlight'
@@ -91,7 +91,7 @@ function isGitMetaLine(line: string): boolean {
 }
 
 /** Converts paired `-`/`+` blocks that differ only in whitespace into context
- *  lines, matching Veil's `withoutWhitespaceChanges`. */
+ *  lines. */
 export function withoutWhitespaceChanges(patch: string): string {
   const lines = patch.split('\n')
   const out: string[] = []
@@ -374,7 +374,7 @@ export function overlayWordMarks(runs: Run[] | undefined, text: string, segments
   return out
 }
 
-/** 5-slot GitHub/Veil-style proportional diffstat blocks (`'add' | 'del' | 'neutral'`). */
+/** 5-slot GitHub-style proportional diffstat blocks (`'add' | 'del' | 'neutral'`). */
 export function diffStatBlocks(added: number, removed: number, slots = 5): ('add' | 'del' | 'neutral')[] {
   const total = added + removed
   if (total === 0) return Array.from({ length: slots }, () => 'neutral')

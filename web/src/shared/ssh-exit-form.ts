@@ -8,7 +8,12 @@ import {
 
 export const DEFAULT_SSH_PORT = 22
 
-export type SshExitFormState = {
+export type SshExitFormState = SshEndpointForm & {
+  jump?: SshEndpointForm
+  suppliedKey?: string
+}
+
+type SshEndpointForm = {
   host: string
   port: string
   user: string
@@ -71,6 +76,7 @@ export function emptySshExitForm(): SshExitFormState {
 export function sshExitFormOf(exit?: ExitView): SshExitFormState {
   if (exit?.kind !== 'ssh' || !exit.ssh) return emptySshExitForm()
   return {
+    ...(exit.ssh.jump ? { jump: sshExitFormOf(savedJump(exit)) } : {}),
     host: exit.ssh.host,
     port: String(exit.ssh.port),
     user: exit.ssh.user,
@@ -98,7 +104,7 @@ function invalidateHostKeyIfChanged(form: SshExitFormState, nextHost: string, ne
     port: nextPort,
     probed: null,
     ...(changed ? { hostKey: '', fingerprint: '', trustedForHost: '' } : {}),
-    ...(endpointEdited ? { fromServerId: null, fromServerName: null } : {}),
+    ...(endpointEdited ? { fromServerId: null, fromServerName: null, suppliedKey: undefined } : {}),
   }
 }
 
@@ -142,6 +148,7 @@ export function isExpiredKeyPick(err: unknown): boolean {
 
 /** The form without an expired key pick, so it asks for a key again. */
 export function withoutKeyPick(form: SshExitFormState): SshExitFormState {
+  if (form.jump?.pickedKey) return { ...form, pickedKey: null, jump: withoutKeyPick(form.jump) }
   return form.pickedKey ? { ...form, pickedKey: null } : form
 }
 
@@ -159,6 +166,8 @@ export function applyServerPrefill(
   const hasPinnedKey = Boolean(prefill.hostKey?.trim() && prefill.fingerprint?.trim())
   return {
     ...form,
+    jump: undefined,
+    suppliedKey: undefined,
     host: prefill.host,
     port: String(prefill.port),
     user: prefill.user,
@@ -233,6 +242,8 @@ export function isSshHostKeyVerified(form: SshExitFormState): boolean {
 
 /** True when all required fields, host-key TOFU verification, and key source are satisfied. */
 export function isSshExitFormValid(form: SshExitFormState, saved?: ExitView): boolean {
+  if (form.jump && (form.fromServerId || form.jump.fromServerId
+    || !isSshExitFormValid(form.jump, savedJump(saved)))) return false
   const hasKey = Boolean(form.privateKey.trim() || form.pickedKey || form.fromServerId || keepsSavedSshKey(form, saved))
   return Boolean(
     form.host.trim()
@@ -246,6 +257,8 @@ export function isSshExitFormValid(form: SshExitFormState, saved?: ExitView): bo
 /** True when saving would change the profile's stored SSH exit configuration. */
 export function isSshExitFormDirty(form: SshExitFormState, saved?: ExitView): boolean {
   if (saved?.kind !== 'ssh' || !saved.ssh) return true
+  if (Boolean(form.jump) !== Boolean(saved.ssh.jump)) return true
+  if (form.jump && isSshExitFormDirty(form.jump, savedJump(saved))) return true
   return !sameSshHost(form.host, saved.ssh.host)
     || parseSshPort(form.port) !== saved.ssh.port
     || form.user.trim() !== saved.ssh.user
@@ -271,6 +284,11 @@ export function buildSshExitInput(form: SshExitFormState, saved?: ExitView): Exi
     hostKey: form.hostKey.trim(),
     names: form.names,
   }
+  if (form.jump) {
+    const jump = jumpForProbe(form, saved)
+    if (!jump) return null
+    input.jump = jump
+  }
   if (form.fromServerId) {
     input.fromServerId = form.fromServerId
   } else if (form.pickedKey) {
@@ -284,6 +302,48 @@ export function buildSshExitInput(form: SshExitFormState, saved?: ExitView): Exi
     input.clearPassphrase = true
   }
   return input
+}
+
+export function savedJump(saved?: ExitView): ExitView | undefined {
+  const ssh = saved?.ssh?.jump
+  return ssh ? { kind: 'ssh', hasPassword: false, ssh: { ...ssh, names: 'proxy' } } : undefined
+}
+
+/** A probe must wait for the jump credentials and pin. Never fall back to a direct probe. */
+export function jumpForProbe(form: SshExitFormState, saved?: ExitView): ExitInput['jump'] | null {
+  if (!form.jump) return undefined
+  const input = buildSshExitInput(form.jump, savedJump(saved))
+  if (!input) return null
+  const { host, user, port, hostKey, privateKey, privateKeyToken, passphrase, clearPassphrase } = input
+  if (!host || !user || !hostKey) return null
+  return { host, user, port, hostKey, privateKey, privateKeyToken, passphrase, clearPassphrase }
+}
+
+/** Invalidates target and jump host-key trust when the probe origin changes (local vs server). */
+export function clearSshHostKeyTrust(form: SshExitFormState): SshExitFormState {
+  const reset = (ep: SshEndpointForm): SshEndpointForm => ({
+    ...ep,
+    hostKey: '',
+    fingerprint: '',
+    trustedForHost: '',
+    probed: null,
+  })
+  return {
+    ...reset(form),
+    suppliedKey: undefined,
+    ...(form.jump ? { jump: reset(form.jump) } : {}),
+  }
+}
+
+export function changeJump(form: SshExitFormState, jump?: SshExitFormState): SshExitFormState {
+  const prev = form.jump
+  const same = prev && jump && sshEndpointKey(prev.host, prev.port) === sshEndpointKey(jump.host, jump.port)
+    && prev.hostKey === jump.hostKey
+  return { ...form, jump, ...(same ? {} : { suppliedKey: undefined, trustedForHost: '', hostKey: '', fingerprint: '', probed: null }) }
+}
+
+export function changeTargetKey(form: SshExitFormState, suppliedKey: string): SshExitFormState {
+  return { ...form, suppliedKey, trustedForHost: '', hostKey: '', fingerprint: '', probed: null }
 }
 
 /** One of the person's servers, kept with a route, that a host-key probe from

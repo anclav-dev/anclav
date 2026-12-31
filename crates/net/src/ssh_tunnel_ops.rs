@@ -36,7 +36,14 @@ pub(super) enum AttemptErr {
     Io(io::Error),
 }
 
-/// The tunnel's private directory, `<base>/ssh-exit-<pid>-<n>`: short, since the
+/// Creates `dir` with mode `0o700` (`PRIVATE_DIR`), enforcing permissions even
+/// under a permissive process umask.
+pub(super) fn create_private_dir(dir: &Path) -> io::Result<()> {
+    DirBuilder::new().mode(PRIVATE_DIR).create(dir)?;
+    fs::set_permissions(dir, Permissions::from_mode(PRIVATE_DIR))
+}
+
+/// The tunnel's private directory, `<base>/s-<pid>-<n>`: short, since the
 /// tunnel's sockets live in it.
 pub(super) fn create_private_work_dir(base_dir: &Path) -> io::Result<PathBuf> {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
@@ -45,8 +52,7 @@ pub(super) fn create_private_work_dir(base_dir: &Path) -> io::Result<PathBuf> {
         super::reap::WORK_PREFIX,
         std::process::id()
     ));
-    DirBuilder::new().mode(PRIVATE_DIR).create(&dir)?;
-    fs::set_permissions(&dir, Permissions::from_mode(PRIVATE_DIR))?;
+    create_private_dir(&dir)?;
     Ok(dir)
 }
 
@@ -136,6 +142,7 @@ pub(super) fn stderr_file(path: &Path) -> io::Result<fs::File> {
 /// Where `ssh` finds what it needs in the tunnel's directory.
 pub(super) struct Files<'a> {
     pub socket: &'a Path,
+    pub jump: Option<String>,
     pub public_key: &'a Path,
     pub agent: &'a Path,
     pub known_hosts: &'a Path,
@@ -148,8 +155,11 @@ pub(super) fn spawn_ssh(
     stderr_path: &Path,
 ) -> Result<Child, SshTunnelError> {
     let stderr = stderr_file(stderr_path)?;
-    clean_command(ssh_bin)
-        .args(build_ssh_args(cfg, files))
+    let mut cmd = clean_command(ssh_bin);
+    if cfg.route.is_some() || files.jump.is_some() {
+        cmd.env("SHELL", "/bin/sh");
+    }
+    cmd.args(build_ssh_args(cfg, files))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(stderr))
@@ -240,7 +250,7 @@ pub(super) fn sanitize_diagnostic(raw: &str) -> String {
         .join("; ")
 }
 
-pub(super) fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
+pub(super) fn read_bounded_stderr(path: &Path) -> String {
     let mut buf = Vec::new();
     if let Ok(file) = OpenOptions::new()
         .read(true)
@@ -249,7 +259,11 @@ pub(super) fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
     {
         let _ = file.take(MAX_STDERR_BYTES).read_to_end(&mut buf);
     }
-    let text = sanitize_diagnostic(&String::from_utf8_lossy(&buf));
+    sanitize_diagnostic(&String::from_utf8_lossy(&buf))
+}
+
+pub(super) fn read_stderr_summary(path: &Path, status: ExitStatus) -> String {
+    let text = read_bounded_stderr(path);
     if text.is_empty() {
         format!("exited with status {status}")
     } else {

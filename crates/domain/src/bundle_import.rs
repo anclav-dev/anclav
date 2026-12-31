@@ -16,9 +16,30 @@ use crate::server::Location;
 
 const MIB: u64 = 1 << 20;
 
+/// Options controlling how a `.anclav` bundle is imported.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BundleImportOptions {
+    /// Optional explicit display name; if `None`, picks a non-colliding name from the bundle.
+    pub name_override: Option<String>,
+    /// Explicit approval to unpack up to this many logical bytes.
+    pub approved_disk_bytes: Option<u64>,
+}
+
+impl BundleImportOptions {
+    /// Keep the original decompression limit unless the user approves a larger disk.
+    pub const DEFAULT_DISK_LIMIT: u64 = 64 << 30;
+
+    pub fn disk_limit(&self) -> u64 {
+        self.approved_disk_bytes
+            .unwrap_or(Self::DEFAULT_DISK_LIMIT)
+            .min(BUNDLE_MAX_DISK_BYTES)
+    }
+}
+
 /// Validates an untrusted [`PortableProfile`] and optional [`ProfileSecrets`] on import,
 /// clamping resources against `limits` + `actual_disk_bytes`, validating `exit`/`entry`,
 /// and reconciling every secret reference with the secrets actually present.
+#[expect(clippy::too_many_arguments, reason = "profile materialization inputs")]
 pub(crate) fn materialize_profile(
     portable: PortableProfile,
     secrets: Option<ProfileSecrets>,
@@ -27,8 +48,10 @@ pub(crate) fn materialize_profile(
     vault_id: Option<VaultId>,
     limits: ResourceLimits,
     actual_disk_bytes: Option<u64>,
+    includes_user_data: bool,
 ) -> Result<(Profile, ProfileSecrets), BundleError> {
     let includes_disk = actual_disk_bytes.is_some();
+    let carries_home = includes_disk || includes_user_data;
     let resources = clamp_resources(portable.resources, limits, actual_disk_bytes)?;
 
     let mut kept = secrets.unwrap_or_default();
@@ -106,13 +129,13 @@ pub(crate) fn materialize_profile(
             BTreeMap::new()
         },
         signs_in: portable.signs_in,
-        // Without the disk there are no folders for them: the machine is new.
-        accounts: if includes_disk {
+        // Without the disk or user data there are no folders for them: the machine is new.
+        accounts: if carries_home {
             portable.accounts
         } else {
             BTreeMap::new()
         },
-        forget_other_accounts: includes_disk && portable.forget_other_accounts,
+        forget_other_accounts: carries_home && portable.forget_other_accounts,
         providers,
         endpoints,
         endpoint_keys,
@@ -307,4 +330,32 @@ fn validate_imported_vault(entries: &[crate::profile_vault::VaultEntry]) -> Resu
         entry.validate().map_err(|_| BundleError::InvalidFormat)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Resources;
+
+    #[test]
+    fn bundle_accepts_recommended_disks_and_rejects_one_byte_over_the_limit() {
+        let limits = ResourceLimits {
+            max_cores: 4,
+            max_memory_mib: 4096,
+            comfortable_memory_mib: 2048,
+            max_disk_mib: 1024 * 1024,
+            comfortable_disk_mib: 1024 * 1024,
+        };
+        let largest = Resources::recommended(limits).disk_mib;
+        assert_eq!(u64::from(largest) * MIB, BUNDLE_MAX_DISK_BYTES);
+        for size in [128 * 1024, 256 * 1024] {
+            let bytes = u64::from(size) * MIB;
+            let imported = clamp_resources(Resources::default(), limits, Some(bytes)).unwrap();
+            assert_eq!(imported.disk_mib, size);
+        }
+        assert_eq!(
+            clamp_resources(Resources::default(), limits, Some(BUNDLE_MAX_DISK_BYTES + 1)),
+            Err(BundleError::TooLarge)
+        );
+    }
 }

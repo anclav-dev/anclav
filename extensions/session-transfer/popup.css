@@ -1,5 +1,5 @@
 /* The popup in the app's one dark look (docs/DESIGN.md): its tokens mirror
-   web/src/styles/t3.css; the popup is a dialog-like surface, so its canvas is
+   web/src/styles/theme.css; the popup is a dialog-like surface, so its canvas is
    the app's dialog surface (`--popover`). */
 
 @font-face { font-family: "Geist"; src: url("fonts/Geist-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }

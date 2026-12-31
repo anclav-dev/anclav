@@ -64,7 +64,7 @@ fn direct_ssh_wrap_injects_ram_secrets_into_command_sftp_and_login_shell() {
     let out = build_direct_ssh_wrap_command(
         &sock,
         Some(OsStr::new(
-            "printf '%s|%s|%s' \"$NEARAI_API_KEY\" \"$ANCLAV_DIRECT_SESSION_SOCK\" \"$PATH\"",
+            "printf '%s|%s|%s' \"$NEARAI_API_KEY\" \"$DIRECT_SESSION_SOCK\" \"$PATH\"",
         )),
         Some(OsStr::new("/bin/sh")),
         Some(&home),

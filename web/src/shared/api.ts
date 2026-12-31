@@ -137,7 +137,7 @@ const coreApi: CoreApi = {
   encryptProfile: id => call('encrypt_profile', { id }),
   listSnapshots: id => call('list_snapshots', { id }),
   createSnapshot: (id, name = null) => call('create_snapshot', { id, name }),
-  restoreSnapshot: (id, snapshotId) => call('restore_snapshot', { id, snapshotId }),
+  restoreSnapshot: (id, snapshotId, withBackup = false) => call('restore_snapshot', { id, snapshotId, withBackup }),
   deleteSnapshot: (id, snapshotId) => call('delete_snapshot', { id, snapshotId }),
   newDevice: id => call('new_device', { id }),
   setExit: (id, exit) => call('set_exit', { id, exit }),
@@ -150,9 +150,9 @@ const coreApi: CoreApi = {
   checkProxies: (ids, profileId) => call('check_proxies', { ids, profileId: profileId ?? null }),
   probeProxyProtocol: (line, profileId) => call('probe_proxy_protocol', { line, profileId: profileId ?? null }),
   parseProxyList: (text, defaultKind) => call('parse_proxy_list', { text, defaultKind }),
-  checkProxyList: (text, defaultKind) => call('check_proxy_list', { text, defaultKind }),
-  importProxyList: (text, defaultKind, onlyKeys, checks) =>
-    call('import_proxy_list', { text, defaultKind, onlyKeys: onlyKeys ?? null, checks: checks ?? null }),
+  checkProxyList: (text, defaultKind, runId) => call('check_proxy_list', { text, defaultKind, runId: runId ?? null }),
+  importProxyList: (text, defaultKind, onlyKeys, checks, replacePasswords = false) =>
+    call('import_proxy_list', { text, defaultKind, replacePasswords, onlyKeys: onlyKeys ?? null, checks: checks ?? null }),
   copyProxyExport: (id, format) => call('copy_proxy_export', { id, format }),
   copyProxyPassword: target => call('copy_proxy_password', { target }),
   onProxyCheck: listener => subscribe('proxy-check', listener),
@@ -168,7 +168,7 @@ const coreApi: CoreApi = {
   chooseWireguard: id => call('choose_wireguard', { id }),
   setWireguardExitText: (id, text) => call('set_wireguard_exit_text', { id, text }),
   probeSshExitHostKey: (host, port, from) => call('probe_ssh_exit_host_key', {
-    host, port, profileId: from?.profileId ?? null, serverId: from?.serverId ?? null,
+    host, port, jump: from?.jump ?? null, suppliedKey: from?.suppliedKey ?? null, profileId: from?.profileId ?? null, serverId: from?.serverId ?? null,
   }),
   pickSshExitKeyFile: () => call('pick_ssh_exit_key_file'),
   serverSshExitPrefill: serverId => call('server_ssh_exit_prefill', { serverId }),
@@ -176,12 +176,12 @@ const coreApi: CoreApi = {
   profileBundleInfo: id => call('profile_bundle_info', { id }),
   chooseExportBundlePath: id => call('choose_export_bundle_path', { id }),
   chooseImportBundlePath: () => call('choose_import_bundle_path'),
-  exportProfileBundle: (id, pathToken, passphrase, includeSecrets, includeDisk) =>
-    call('export_profile_bundle', { id, pathToken, passphrase, includeSecrets, includeDisk }),
+  exportProfileBundle: (id, pathToken, passphrase, includeSecrets, includeDisk, legacyFormat = false, diskMode) =>
+    call('export_profile_bundle', { id, pathToken, passphrase, includeSecrets, includeDisk, legacyFormat, diskMode: diskMode ?? null }),
   revealBundleFile: token => call('reveal_bundle_file', { token }),
   inspectProfileBundle: (pathToken, passphrase) => call('inspect_profile_bundle', { pathToken, passphrase }),
-  importProfileBundle: (pathToken, passphrase, name = null) =>
-    call('import_profile_bundle', { pathToken, passphrase, name }),
+  importProfileBundle: (pathToken, passphrase, name = null, approvedDiskBytes) =>
+    call('import_profile_bundle', { pathToken, passphrase, name, approvedDiskBytes }),
   changePresets: (id, changes) => call('change_presets', { id, changes }),
   browserShow: (id, url) => call('browser_show', { id, url: url ?? null }),
   browserOpen: (profileId, url) => call('browser_open', { profileId: profileId ?? null, url: url ?? null }),

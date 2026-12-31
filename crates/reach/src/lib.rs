@@ -74,6 +74,7 @@ pub(crate) fn start_ssh_exit(ssh: &SshExit) -> Result<ActiveExit, SshTunnelError
     let tmp = tempfile::Builder::new().prefix("anclav-ssh-reach-").tempdir()?;
     fs::set_permissions(tmp.path(), Permissions::from_mode(0o700))?;
     let cfg = SshTunnelConfig {
+        jump: ssh.jump.clone(),
         host: ssh.host.clone(),
         port: ssh.port,
         user: ssh.user.clone(),

@@ -236,7 +236,7 @@ impl Presets {
         vars
     }
 
-    /// The guest's variables for a profile: full harness + agent-UI opt-outs
+    /// The guest's variables for a profile: full harness + standard opt-outs
     /// when `agents_enabled` is true; only `DO_NOT_TRACK=1` when agents are off.
     pub fn environment_for(&self, agents_enabled: bool) -> Vec<EnvVar> {
         if agents_enabled {
@@ -244,6 +244,31 @@ impl Presets {
         } else {
             EnvVar::new("DO_NOT_TRACK", "1").into_iter().collect()
         }
+    }
+
+    /// The guest's variables scoped to `installed` harnesses: includes `FRONTEND_ENV`
+    /// plus preset variables only for harnesses present in `installed` and enabled
+    /// in this preset configuration; only `DO_NOT_TRACK=1` when `agents_enabled` is false.
+    pub fn environment_for_installed(
+        &self,
+        agents_enabled: bool,
+        installed: impl IntoIterator<Item = Harness>,
+    ) -> Vec<EnvVar> {
+        if !agents_enabled {
+            return EnvVar::new("DO_NOT_TRACK", "1").into_iter().collect();
+        }
+        let frontend = catalog::FRONTEND_ENV
+            .iter()
+            .filter_map(|(n, v)| EnvVar::new(n, v).ok());
+        let mut vars: Vec<EnvVar> = installed
+            .into_iter()
+            .filter(|h| self.is_on(*h))
+            .flat_map(Harness::environment)
+            .chain(frontend)
+            .collect();
+        vars.sort();
+        vars.dedup_by(|a, b| a.name() == b.name());
+        vars
     }
 
     /// Every refused host with why, each once (a preset's reason first).

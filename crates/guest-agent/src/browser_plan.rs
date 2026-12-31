@@ -36,16 +36,27 @@ pub const LAYER_DISK: &str = "/dev/vdc";
 pub const SQUASHFS_MAGIC: &[u8; 4] = b"hsqs";
 
 /// ISO 9660 disks attached after the root and system layers: the person's fonts
-/// (`VOLUME_ID = "FONTS"`, ADR 0013) and an optional browser update override
-/// (`VOLUME_ID = "CAMOUFOX"`). Identified deterministically by Primary Volume
-/// Descriptor Volume ID at sector 16 offset 40, regardless of virtio-blk order.
+/// (`VOLUME_ID = "MEDIA0"` or legacy `"FONTS"`, ADR 0013) and an optional browser
+/// update override (`VOLUME_ID = "MEDIA1"` or legacy `"CAMOUFOX"`). Identified
+/// deterministically by Primary Volume Descriptor Volume ID at sector 16 offset
+/// 40, regardless of virtio-blk order.
 pub const ISO_DISKS: [&str; 3] = ["/dev/vdc", "/dev/vdd", "/dev/vde"];
 pub const ISO_PVD_AT: u64 = 16 * 2048;
 pub const ISO_PVD_HEADER: &[u8; 7] = b"\x01CD001\x01";
 pub const ISO_VOL_ID_OFFSET: usize = 40;
 pub const ISO_VOL_ID_LEN: usize = 32;
-pub const FONTS_VOLUME_ID: &str = "FONTS";
-pub const OVERRIDE_VOLUME_ID: &str = "CAMOUFOX";
+pub const FONTS_VOLUME_ID: &str = "MEDIA0";
+pub const LEGACY_FONTS_VOLUME_ID: &str = "FONTS";
+pub const OVERRIDE_VOLUME_ID: &str = "MEDIA1";
+pub const LEGACY_OVERRIDE_VOLUME_ID: &str = "CAMOUFOX";
+
+pub fn is_fonts_volume_id(vol_id: &str) -> bool {
+    matches!(vol_id, FONTS_VOLUME_ID | LEGACY_FONTS_VOLUME_ID)
+}
+
+pub fn is_override_volume_id(vol_id: &str) -> bool {
+    matches!(vol_id, OVERRIDE_VOLUME_ID | LEGACY_OVERRIDE_VOLUME_ID)
+}
 pub const OVERRIDE_CACHE_DIR: &str = "/var/cache/browser";
 pub const OVERRIDE_MOUNT_DIR: &str = "/run/browser/override-iso";
 pub const FONTS_DIR: &str = "/usr/share/fonts";
@@ -94,7 +105,7 @@ pub fn font_groups(groups_json: &str, os: BrowserOs) -> Option<Vec<String>> {
 macro_rules! over_layer {
     () => {
         r#"mount -t overlay overlay -o "lowerdir=$layer:/" "$root"
-mount -t proc proc "$root/proc"
+mount -t proc -o hidepid=invisible,gid=proc proc "$root/proc" 2>/dev/null || mount -t proc proc "$root/proc"
 for d in sys dev; do mount --rbind "/$d" "$root/$d"; done
 "#
     };

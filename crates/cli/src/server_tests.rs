@@ -257,3 +257,39 @@ fn server_route_takes_a_proxy_of_the_list() {
     };
     assert!(route(&ctx, sid.as_str(), &missing).is_err());
 }
+
+#[test]
+fn server_add_and_route_reject_ssh_exit_and_jump_before_probing() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    let sid = save_test_server(&ctx, 85, "anclav");
+    let ssh_url = ExitArgs {
+        exit: Some("ssh://ops@198.51.100.9:2222".into()),
+        ..ExitArgs::default()
+    };
+    let mut with_jump = ExitArgs {
+        exit: Some("ssh://ops@198.51.100.9:22".into()),
+        ..ExitArgs::default()
+    };
+    with_jump.jump.endpoint = Some("ssh://bastion@198.51.100.10:22".into());
+    let ssh_server = ExitArgs {
+        ssh_server: Some(sid.to_string()),
+        ..ExitArgs::default()
+    };
+    for bad in [&ssh_url, &with_jump, &ssh_server] {
+        let add_err = add(
+            &ctx,
+            "new-box".into(),
+            "192.0.2.31".into(),
+            "anclav".into(),
+            22,
+            None,
+            bad,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(add_err.contains("SSH exit"), "{add_err}");
+        let route_err = route(&ctx, sid.as_str(), bad).unwrap_err().to_string();
+        assert!(route_err.contains("SSH exit"), "{route_err}");
+    }
+}

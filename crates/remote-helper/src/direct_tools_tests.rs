@@ -256,6 +256,10 @@ fn sync_direct_tools_respects_marker_safety_and_syncs_launchers() {
     fs::write(&user_hb, user_script).unwrap();
 
     let exe = PathBuf::from("/opt/anclav/current/anclav-remote");
+    // Legacy launcher directory from earlier versions is cleaned up on sync.
+    let legacy_launchers = home.join(".local/share/anclav/host-tools/bin");
+    fs::create_dir_all(&legacy_launchers).unwrap();
+    fs::write(legacy_launchers.join("old"), "#!/bin/sh\n").unwrap();
     sync_direct_tools(
         &home,
         &run,
@@ -269,6 +273,7 @@ fn sync_direct_tools_respects_marker_safety_and_syncs_launchers() {
         true,
     )
     .unwrap();
+    assert!(!home.join(".local/share/anclav/host-tools").exists());
 
     assert_eq!(fs::read_to_string(&user_hb).unwrap(), user_script);
     let mcp_shim = fs::read_to_string(local_bin.join(HOST_TOOLS_MCP_BIN_NAME)).unwrap();

@@ -5,6 +5,7 @@ use std::fmt;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use super::WireGuardError;
 
@@ -55,6 +56,20 @@ impl From<WgKey> for String {
     }
 }
 
+impl Zeroize for WgKey {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl Drop for WgKey {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for WgKey {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,7 +78,9 @@ mod tests {
 
     #[test]
     fn keys_round_trip_and_reject_garbage() {
+        fn wiped_on_drop<T: ZeroizeOnDrop>(_: &T) {}
         let k = WgKey::parse(PRIVATE).unwrap();
+        wiped_on_drop(&k);
         assert_eq!(k.to_string(), PRIVATE);
         assert!(WgKey::parse("yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBm").is_none());
         assert!(WgKey::parse("yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBm!=").is_none());

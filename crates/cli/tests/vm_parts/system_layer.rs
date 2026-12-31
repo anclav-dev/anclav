@@ -20,12 +20,14 @@ echo "on_disk=$(ls /usr/sbin/guest-agent /etc/systemd/system/guest-agent.service
 echo "layer=$(findmnt -no FSTYPE /run/guest-agent/system)"
 echo "modules=$(findmnt -no FSTYPE /usr/lib/modules)"
 echo "loaded=$(grep -c '^virtio_net ' /proc/modules)"
-echo "opener=$(readlink /usr/local/bin/xdg-open)"
+echo "opener=$(readlink /usr/local/bin/xdg-open 2>/dev/null || true)"
 echo "client=${SSH_CLIENT%% *}"
 echo "sources=$(ls /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources 2>/dev/null | wc -l)"
 echo "motd=$(wc -c < /etc/motd)"
 echo "uname_banner=$(ls /etc/update-motd.d | wc -l)"
-echo "login_conf=$(ls /etc/ssh/sshd_config.d/60-login.conf 2>/dev/null | wc -l)"
+echo "login_conf=$(sudo -n ls /etc/ssh/sshd_config.d/60-login.conf 2>/dev/null | wc -l)"
+echo "sshd_hidden=$(ls /etc/ssh/sshd_config.d 2>/dev/null | wc -l)"
+echo "passwd_shell=$(getent passwd "$USER" | cut -d: -f7)"
 "#;
 
 /// What an image before the system layer left on a disk: the agent and its unit,
@@ -144,7 +146,9 @@ fn the_agent_runs_from_the_system_layer_and_an_old_disk_is_settled() {
         fresh["loaded"], "1",
         "the network's module came from the layer: {fresh:?}"
     );
-    assert_eq!(fresh["opener"], AGENT, "{fresh:?}");
+    assert_eq!(fresh["opener"], "", "no browser opener without browser layer: {fresh:?}");
+    assert_eq!(fresh["sshd_hidden"], "0", "sshd_config.d is 0700: {fresh:?}");
+    assert_eq!(fresh["passwd_shell"], "/bin/bash", "standard login shell in /etc/passwd: {fresh:?}");
     assert_eq!(
         fresh["client"], "127.0.0.1",
         "ssh arrives from loopback: {fresh:?}"

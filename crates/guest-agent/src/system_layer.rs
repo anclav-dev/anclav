@@ -6,15 +6,17 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use crate::apply::harden_state_and_ssh_dirs;
+use crate::browser_layer;
 use crate::rules::{
-    AtOpener, HOST_BUILD_CLI, LINK_DIR, MOTD, OLD_SOURCES_LIST, OLD_SYSTEM_FILES, OPENERS, SOURCES,
-    SSHD_LOGIN_FILE, SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR, TOOLS_MCP_CLI, UNAME_BANNER, banner_steps,
-    drop_old_sources_list, replace_opener, stale_link,
+    AGENT_NAME, AtOpener, LINK_DIR, MOTD, OLD_SOURCES_LIST, OLD_SYSTEM_FILES, OPENERS, SOURCES,
+    SSHD_CONFIG_DIR, SSHD_DIR_MODE, SSHD_FILE_MODE, SSHD_LOGIN_FILE, SSHD_LOGIN_TEXT, SYSTEM_LAYER_DIR,
+    UNAME_BANNER, banner_steps, drop_old_sources_list, is_agent_link, replace_opener, stale_link,
 };
 use crate::system::write_if_changed;
 
@@ -43,18 +45,47 @@ fn try_settle() -> Result<()> {
     if drop_old_sources_list(read(OLD_SOURCES_LIST).as_deref(), read(SOURCES).as_deref()) {
         fs::remove_file(OLD_SOURCES_LIST).with_context(|| format!("remove {OLD_SOURCES_LIST}"))?;
     }
-    for name in OPENERS.into_iter().chain([HOST_BUILD_CLI, TOOLS_MCP_CLI]) {
-        let link = Path::new(name);
-        if !replace_opener(&at_opener(link), &exe) {
-            continue;
-        }
-        let tmp = link.with_extension("guest-agent.tmp");
-        let _ = fs::remove_file(&tmp);
-        symlink(&exe, &tmp).with_context(|| format!("link {name}"))?;
-        fs::rename(&tmp, link).with_context(|| format!("link {name}"))?;
-    }
+    sync_browser_openers_with_exe(browser_layer::has_layer(), &exe)?;
     remove_stale_links()?;
-    settle_login_banner(&read)
+    settle_login_banner(&read)?;
+    harden_state_and_ssh_dirs()
+}
+
+/// Ensures `/usr/local/bin/{x-www-browser,xdg-open}` exist when the browser
+/// layer is attached, and removes stale agent symlinks when it is absent.
+pub fn sync_browser_openers(enable: bool) -> Result<()> {
+    let exe = std::env::current_exe().context("find the agent's binary")?;
+    if exe.file_name().is_none_or(|n| n != AGENT_NAME) {
+        return Ok(());
+    }
+    sync_browser_openers_with_exe(enable, &exe)
+}
+
+fn sync_browser_openers_with_exe(enable: bool, exe: &Path) -> Result<()> {
+    for name in OPENERS {
+        let link = Path::new(name);
+        let at = at_opener(link);
+        if enable {
+            if !replace_opener(&at, exe) {
+                continue;
+            }
+            if let Some(parent) = link.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let tmp = link.with_extension("guest-agent.tmp");
+            let _ = fs::remove_file(&tmp);
+            symlink(exe, &tmp).with_context(|| format!("link {name}"))?;
+            fs::rename(&tmp, link).with_context(|| format!("link {name}"))?;
+        } else if is_agent_link(&at) {
+            match fs::remove_file(link) {
+                Err(e) if e.kind() != ErrorKind::NotFound => {
+                    return Err(e).with_context(|| format!("remove {name}"));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Our links an earlier image left that are not today's ([`stale_link`]): with
@@ -76,9 +107,15 @@ fn remove_stale_links() -> Result<()> {
 }
 
 /// An ssh session opens with the terminal's own greeting only: sshd's motd is
-/// off, and Debian's own banner files go from a disk that still has them.
+/// off, `ForceCommand` routes through the session shell, and Debian's own
+/// banner files go from a disk that still has them.
 fn settle_login_banner(read: &impl Fn(&str) -> Option<String>) -> Result<()> {
-    write_if_changed(Path::new(SSHD_LOGIN_FILE), SSHD_LOGIN_TEXT)?;
+    let sshd_dir = Path::new(SSHD_CONFIG_DIR);
+    fs::create_dir_all(sshd_dir)?;
+    fs::set_permissions(sshd_dir, fs::Permissions::from_mode(SSHD_DIR_MODE))?;
+    let login_file = Path::new(SSHD_LOGIN_FILE);
+    write_if_changed(login_file, SSHD_LOGIN_TEXT)?;
+    fs::set_permissions(login_file, fs::Permissions::from_mode(SSHD_FILE_MODE))?;
     let steps = banner_steps(read(MOTD).as_deref(), read(UNAME_BANNER).as_deref());
     if steps.empty_motd {
         write_if_changed(Path::new(MOTD), "")?;

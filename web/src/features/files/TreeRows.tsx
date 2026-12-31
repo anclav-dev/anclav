@@ -1,4 +1,4 @@
-/* The tree's rows (veil's `FileTree` rows): 24 px, indented 12 px a level, a
+/* The file tree's rows: 24 px, indented 12 px a level, a
    folder's chevron turning as it unfolds, its icon open or closed, a file's
    by its kind, a link's and an odd entry's of their own; dot names greyed.
    A folder being read shows the skeleton of a few rows after a short delay

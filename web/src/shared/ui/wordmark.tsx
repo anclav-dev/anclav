@@ -60,7 +60,7 @@ export function Wordmark({
   )
 }
 
-/** The wordmark as a button (veil's `HomeWordmark`): it leads home. */
+/** The wordmark as a button: it leads home. */
 export function WordmarkButton({
   label,
   onClick,

@@ -187,7 +187,7 @@ impl EntryRoute {
     }
 
     /// Rejoins the stored public route with its secrets from the vault.
-    pub fn join(self, secrets: ExitSecrets) -> Result<EntryConfig, EntryError> {
+    pub fn join(self, mut secrets: ExitSecrets) -> Result<EntryConfig, EntryError> {
         match self {
             Self::Off => Ok(EntryConfig::Off),
             Self::Tor { port } => {
@@ -198,7 +198,7 @@ impl EntryRoute {
             }
             Self::SshServer { server_id } => Ok(EntryConfig::SshServer(server_id)),
             Self::Proxy { scheme, proxy } => {
-                let auth = match (proxy.user, secrets.proxy_password) {
+                let auth = match (proxy.user, secrets.proxy_password.take()) {
                     (None, _) => None,
                     (Some(user), Some(password)) => Some(Credentials { user, password }),
                     (Some(_), None) => return Err(EntryError::SecretMissing("the entry proxy's password")),
@@ -213,8 +213,9 @@ impl EntryRoute {
                 let w = *w;
                 let private_key = secrets
                     .wg_private_key
+                    .take()
                     .ok_or(EntryError::SecretMissing("the entry tunnel's private key"))?;
-                let preshared_key = match (w.preshared, secrets.wg_preshared_key) {
+                let preshared_key = match (w.preshared, secrets.wg_preshared_key.take()) {
                     (false, _) => None,
                     (true, Some(k)) => Some(k),
                     (true, None) => {

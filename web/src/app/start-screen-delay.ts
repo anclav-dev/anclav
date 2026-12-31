@@ -7,7 +7,7 @@
 /** Minimum visible dwell time so ultra-fast launches never jitter or blink. */
 export const START_SCREEN_MIN_MS = 560
 
-/** Fade-out duration before unmounting the veil. */
+/** Fade-out duration before unmounting the overlay. */
 export const START_SCREEN_EXIT_MS = 260
 
 /** Minimum hold per status line so rapid startup stages never strobe the footer. */

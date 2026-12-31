@@ -32,7 +32,7 @@ pub use ports::{
 /// vsock port on the host side that the agent connects to.
 pub const HOST_PORT: u32 = 7000;
 /// Bumped on any incompatible change to the messages below.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// Longest line either side accepts: a browser's cookies (at most
 /// [`anclav_domain::COOKIE_BYTES_MAX`] of them, escaped as JSON); every other
 /// message is a few kilobytes.

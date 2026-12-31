@@ -1,12 +1,11 @@
 /* Confirming a dangerous action — with our own window, not the system
    `window.confirm`.
 
-   The look is T3's confirmation (`AlertDialog`, like «Erase
-   conversation?»): the question as a title, one or two sentences about
-   the consequences, «Cancel» and an action button with the same verb as
-   the button that opened the window (Geist Button: «Verb + Noun»,
-   `type="error"` for destructive ones). Cancel — the button, Esc or a
-   click outside. */
+   An `AlertDialog` confirmation (e.g. «Delete profile?»): the question as a
+   title, one or two sentences about the consequences, «Cancel» and an action
+   button with the same verb as the button that opened the window (Geist Button:
+   «Verb + Noun», `type="error"` for destructive ones). Cancel — the button, Esc
+   or a click outside. */
 import type { ReactNode } from 'react'
 
 import {

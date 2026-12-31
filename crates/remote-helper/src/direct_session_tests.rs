@@ -27,7 +27,7 @@ use crate::direct_files::DirectFiles;
 use crate::direct_harness::{ensure_harness_wrappers_in, remove_harness_symlinks_in};
 use crate::direct_session::{
     DIRECT_PROXY_TOKEN_VAR, DIRECT_SESSION_SOCK_VAR, DirectSecrets, PROXY_ANTHROPIC_VAR, PROXY_OPENAI_VAR,
-    ask_socket, augmented_path, parse_direct_exec_args, spawn_session_socket,
+    ask_socket, augmented_path, is_managed_proxy_env, parse_direct_exec_args, spawn_session_socket,
 };
 
 fn secret(name: &str, value: &str) -> SecretVar {
@@ -51,7 +51,7 @@ fn env_file_omits_unconfigured_providers_and_never_writes_real_secrets() {
     };
 
     write_env_file(&home, &run_dir, "p1", &cfg, 18080, false, false).unwrap();
-    let none = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let none = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(
         none.contains(&format!("export {DIRECT_SESSION_SOCK_VAR}='")),
         "{none}"
@@ -63,19 +63,19 @@ fn env_file_omits_unconfigured_providers_and_never_writes_real_secrets() {
     );
 
     write_env_file(&home, &run_dir, "p1", &cfg, 18080, true, false).unwrap();
-    let ant = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let ant = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(ant.contains("ANTHROPIC_BASE_URL='http://127.0.0.1:18080/anthropic'"));
-    assert!(ant.contains("ANTHROPIC_API_KEY='anclav-proxy-aaaa1111'"));
+    assert!(ant.contains("ANTHROPIC_API_KEY='sk-local-aaaa1111'"));
     assert!(
         !ant.contains("OPENAI_") && !ant.contains("CODEX_API_KEY"),
         "{ant}"
     );
 
     write_env_file(&home, &run_dir, "p1", &cfg, 18080, false, true).unwrap();
-    let oai = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let oai = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(oai.contains("OPENAI_BASE_URL='http://127.0.0.1:18080/openai/v1'"));
-    assert!(oai.contains("OPENAI_API_KEY='anclav-proxy-aaaa1111'"));
-    assert!(oai.contains("CODEX_API_KEY='anclav-proxy-aaaa1111'"));
+    assert!(oai.contains("OPENAI_API_KEY='sk-local-aaaa1111'"));
+    assert!(oai.contains("CODEX_API_KEY='sk-local-aaaa1111'"));
     assert!(!oai.contains("ANTHROPIC_"), "{oai}");
 
     let ctx = ControlCtx {
@@ -101,7 +101,7 @@ fn env_file_omits_unconfigured_providers_and_never_writes_real_secrets() {
         ),
         ControlResponse::Ok
     );
-    let after = fs::read_to_string(home.join(".config/anclav/env-p1.sh")).unwrap();
+    let after = fs::read_to_string(home.join(".config/env-bridge/env-p1.sh")).unwrap();
     assert!(!after.contains("NEARAI_API_KEY"), "{after}");
     assert!(!after.contains("sk-near-secret-never-on-disk"), "{after}");
     assert!(!after.contains("ANTHROPIC_"), "{after}");
@@ -151,7 +151,7 @@ fn session_socket_serves_ram_only_secrets_with_zero_disk_writes() {
         "ANTHROPIC_BASE_URL".into(),
         "http://127.0.0.1:19090/anthropic".into()
     )));
-    assert!(vars.contains(&("ANTHROPIC_API_KEY".into(), "anclav-proxy-beef5678".into())));
+    assert!(vars.contains(&("ANTHROPIC_API_KEY".into(), "sk-local-beef5678".into())));
     assert!(
         !vars
             .iter()
@@ -173,8 +173,8 @@ fn session_socket_serves_ram_only_secrets_with_zero_disk_writes() {
         "OPENAI_BASE_URL".into(),
         "http://127.0.0.1:19090/openai/v1".into()
     )));
-    assert!(vars2.contains(&("OPENAI_API_KEY".into(), "anclav-proxy-beef5678".into())));
-    assert!(vars2.contains(&("CODEX_API_KEY".into(), "anclav-proxy-beef5678".into())));
+    assert!(vars2.contains(&("OPENAI_API_KEY".into(), "sk-local-beef5678".into())));
+    assert!(vars2.contains(&("CODEX_API_KEY".into(), "sk-local-beef5678".into())));
 
     // Verify parse_direct_exec_args and PATH augmentation.
     let argv: Vec<String> = ["--socket", "/tmp/s.sock", "--", "/usr/bin/env", "-0"]
@@ -298,6 +298,8 @@ fn sync_direct_endpoints_merges_opencode_providers_without_clobbering_mcp() {
     ep.models = vec![ModelId::try_from("deepseek-ai/DeepSeek-V3.1".to_owned()).unwrap()];
 
     sync_direct_endpoints(&home, &[ep]).unwrap();
+    assert!(home.join(".config/env-bridge/direct-endpoints.json").exists());
+    assert!(!home.join(".config/anclav/direct-endpoints.json").exists());
     let merged: Value = serde_json::from_slice(&fs::read(&oc_path).unwrap()).unwrap();
     assert_eq!(merged["mcp"]["computer-tools"]["enabled"], Value::Bool(true));
     assert!(merged["providers"].get("user-custom").is_some());
@@ -355,5 +357,39 @@ fn sync_direct_endpoints_merges_opencode_providers_without_clobbering_mcp() {
         kimi_pruned.contains("[mcp_servers.computer-tools]") && kimi_pruned.contains("[providers.user-kimi]")
     );
     assert!(!kimi_pruned.contains("[providers.near]"), "{kimi_pruned}");
+    assert!(!home.join(".config/env-bridge/direct-endpoints.json").exists());
     assert!(!home.join(".config/anclav/direct-endpoints.json").exists());
+}
+
+#[test]
+fn managed_proxy_env_detection_preserves_user_sk_local_values() {
+    let hex_token = format!("sk-local-{}", "0123456789abcdef".repeat(2));
+    assert!(is_managed_proxy_env(&hex_token, None));
+    assert!(is_managed_proxy_env(
+        "sk-local-short",
+        Some("http://127.0.0.1:18080/anthropic")
+    ));
+    assert!(is_managed_proxy_env(
+        "sk-local-short",
+        Some("http://127.0.0.1:18080/openai/v1")
+    ));
+    assert!(is_managed_proxy_env("anclav-proxy-anything", None));
+
+    assert!(!is_managed_proxy_env("sk-local-ollama", None));
+    assert!(!is_managed_proxy_env(
+        "sk-local-ollama",
+        Some("http://127.0.0.1:11434/v1")
+    ));
+    assert!(!is_managed_proxy_env(
+        "sk-local-ABCDEF0123456789ABCDEF0123456789",
+        None
+    ));
+    assert!(!is_managed_proxy_env(
+        "sk-local-short",
+        Some("http://127.0.0.1:0/anthropic")
+    ));
+    assert!(!is_managed_proxy_env(
+        "sk-ant-real",
+        Some("http://127.0.0.1:18080/anthropic")
+    ));
 }

@@ -17,15 +17,18 @@ UNITS=/run/systemd/system
 
 modprobe -q squashfs
 modprobe -q overlay
-mkdir -p "$LAYER"
+mkdir -p -m 711 /run/guest-agent "$LAYER"
 if ! mount -t squashfs -o ro "$DISK" "$LAYER"; then
 	echo "system-layer: $DISK cannot be mounted" >&2
 	exit 0
 fi
 mkdir -p "$UNITS/multi-user.target.wants" "$UNITS/sockets.target.wants"
-for unit in "$LAYER"/units/*; do
-	cat "$unit" >"$UNITS/${unit##*/}"
-done
+(
+	umask 077
+	for unit in "$LAYER"/units/*; do
+		cat "$unit" >"$UNITS/${unit##*/}"
+	done
+)
 ln -s ../guest-agent.service "$UNITS/multi-user.target.wants/guest-agent.service"
 ln -s ../sshd-local.socket "$UNITS/sockets.target.wants/sshd-local.socket"
 ln -s ../sshd-vsock.socket "$UNITS/sockets.target.wants/sshd-vsock.socket"

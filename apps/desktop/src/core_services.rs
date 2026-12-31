@@ -14,7 +14,7 @@ use anclav_reach::ThroughExit;
 use anclav_release::HttpHarnessDownloader;
 use anclav_remote::{SshEntryTunnel, SshRemote};
 use anclav_runtime_krun::HostLimits;
-use anclav_ssh::Login;
+use anclav_ssh::{Login, SshUserData};
 use anclav_store_fs::{
     FsBundles, FsFolderStore, FsHarnessCache, FsHostFiles, FsImages, FsKeys, FsProfiles, FsProxyStore,
     FsServers, FsSnapshots, FsTemplateStore, HdiutilLocalCrypt, Settings, SystemDiff, Vault,
@@ -53,6 +53,14 @@ impl Core {
         BrowserLoginsService {
             store: &self.profiles,
             runtime: &self.runtime,
+        }
+    }
+
+    pub fn ssh_user_data(&self) -> SshUserData<'_, Runtime, FsKeys> {
+        SshUserData {
+            ssh: &self.ssh,
+            runtime: &self.runtime,
+            keys: &self.keys,
         }
     }
 
@@ -179,10 +187,13 @@ impl Core {
             keep_days: settings.connection_log_days.max(1),
             file_mib: anclav_store_fs::normalize_log_file_mib(settings.connection_log_file_mib),
         };
+        let bundles = self.bundles();
+        let ssh_user_data = self.ssh_user_data();
+        let apply_user_data = |pid: &ProfileId| bundles.apply_pending_user_data(pid, &ssh_user_data);
         if restart {
-            svc.restart_with_log(id, &settings.default_entry, &tunnel, Some(&hb), log)
+            svc.restart_with_user_data(id, &settings.default_entry, &tunnel, Some(&hb), log, &apply_user_data)
         } else {
-            svc.start_with_log(id, &settings.default_entry, &tunnel, Some(&hb), log)
+            svc.start_with_user_data(id, &settings.default_entry, &tunnel, Some(&hb), log, &apply_user_data)
         }
     }
 
@@ -244,8 +255,9 @@ impl Core {
         }
     }
 
-    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore> {
+    pub fn reach(&self) -> ReachService<'_, FsProfiles, Vault, ThroughExit, FsProxyStore, FsServers> {
         ReachService {
+            servers: &self.servers,
             store: &self.profiles,
             vault: &self.vault,
             exits: &ThroughExit,

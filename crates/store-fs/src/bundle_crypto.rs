@@ -5,7 +5,9 @@
 
 use std::io::{self, Read, Write};
 
-use anclav_domain::{BUNDLE_FORMAT_VERSION, BundleError};
+use anclav_domain::{
+    BUNDLE_FORMAT_VERSION, BUNDLE_SPARSE_VERSION, BUNDLE_USER_DATA_VERSION, BundleError,
+};
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -108,7 +110,7 @@ impl BundleHeader {
             return Err(BundleError::InvalidFormat);
         }
         let version = u16::from_le_bytes([raw[8], raw[9]]);
-        if version != BUNDLE_FORMAT_VERSION {
+        if !matches!(version, BUNDLE_FORMAT_VERSION | BUNDLE_SPARSE_VERSION | BUNDLE_USER_DATA_VERSION) {
             return Err(BundleError::UnsupportedVersion(version));
         }
         let kdf = KdfParams {
@@ -147,13 +149,8 @@ pub(crate) fn derive_key(
     passphrase: &str,
     header: &BundleHeader,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, BundleError> {
-    let params = Params::new(
-        header.kdf.m_kib,
-        header.kdf.t_cost,
-        header.kdf.p_cost,
-        Some(KEY_LEN),
-    )
-    .map_err(|_| BundleError::InvalidFormat)?;
+        let params = Params::new(header.kdf.m_kib, header.kdf.t_cost, header.kdf.p_cost, Some(KEY_LEN))
+            .map_err(|_| BundleError::InvalidFormat)?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut key = Zeroizing::new([0u8; KEY_LEN]);
     argon2

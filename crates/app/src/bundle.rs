@@ -3,19 +3,24 @@
 use std::path::Path;
 
 use anclav_domain::{
-    BUNDLE_FORMAT_VERSION, BundleError, BundleExportInfo, BundleExportOptions, BundleExportReport,
-    BundleImportOptions, BundleManifest, ExitSecrets, PROFILE_NAME_MAX, PortableProfile, Profile, ProfileId,
-    ProfileSecrets, PublicExit, VaultId, count_portable_secrets, exit_preview, module_labels, profile_name,
-    validate_bundle_passphrase, validate_unlock_passphrase,
+    BundleDiskMode, BundleExportInfo, BundleExportOptions, BundleExportReport, BundleImportOptions,
+    BundleManifest, ExitSecrets, PortableProfile, Profile, ProfileId, ProfileSecrets, PublicExit, VaultId,
+    count_portable_secrets, exit_preview, module_labels, profile_name, validate_bundle_passphrase,
+    validate_unlock_passphrase,
 };
 
 #[path = "bundle_ports.rs"]
 mod bundle_ports;
-pub use bundle_ports::{DiskFileInfo, ProfileBundlePort, StagedDisk, UnpackedBundle, WriteBundleRequest};
+#[path = "bundle_userdata.rs"]
+mod userdata;
+pub use bundle_ports::{
+    DiskFileInfo, GuestUserData, ProfileBundlePort, StagedDisk, StagedUserData, UnpackedBundle,
+    WriteBundleRequest,
+};
 
 use crate::error::{AppError, StepExt};
 use crate::ports::{
-    HostInfo, MachineRuntime, ProfileStore, ProxyStore, ProxyVault, RuntimeStatus, SecretVault,
+    HostInfo, MachineRuntime, ProfileStore, ProxyStore, ProxyVault, SecretVault,
 };
 use crate::stored::{Locked, kept, load, resolve_public_exit};
 
@@ -59,12 +64,19 @@ where
             || !profile.endpoint_keys.is_empty()
             || !profile.variables.is_empty()
             || vault_has_entries;
+        let status = self.runtime.status(id).step("machine status")?;
+        let browser_running = userdata::is_browser_running(&status);
+        let has_pending = self.bundles.has_pending_user_data(id);
+        let user_data_available = userdata::user_data_available(&profile, &status, disk.is_some(), has_pending);
         Ok(BundleExportInfo {
             is_local,
             encrypted: profile.encrypted,
             disk_exists: disk.is_some(),
             disk_allocated_bytes: disk.map_or(0, |d| d.allocated_bytes),
             disk_logical_bytes: disk.map_or(0, |d| d.logical_bytes),
+            disk_arch: userdata::host_arch().to_owned(),
+            user_data_available,
+            browser_running,
             has_secrets,
         })
     }
@@ -78,50 +90,69 @@ where
         options: BundleExportOptions,
         app_version: &str,
     ) -> Result<BundleExportReport, AppError> {
+        self.export_with_guest_data(id, out_path, passphrase, options, app_version, None)
+    }
+
+    /// Like [`Self::export`], providing a live [`GuestUserData`] adapter for running-VM user-data exports.
+    pub fn export_with_guest_data(
+        &self,
+        id: &ProfileId,
+        out_path: &Path,
+        passphrase: &str,
+        options: BundleExportOptions,
+        app_version: &str,
+        guest_data: Option<&dyn GuestUserData>,
+    ) -> Result<BundleExportReport, AppError> {
         validate_bundle_passphrase(passphrase)?;
         // Hold the profile lock so neither config nor disk mutates mid-export.
         let locked = Locked::take(self.profiles, id)?;
         let profile = locked.load()?;
 
-        if options.include_disk {
-            if !profile.location.is_local() {
-                return Err(AppError::Bundle(BundleError::ServerDiskUnsupported));
+        let mut disk = None;
+        let mut staged_user_data = None;
+        match options.disk_mode {
+            BundleDiskMode::None => {}
+            BundleDiskMode::FullDisk => {
+                disk = Some(userdata::collect_full_disk(self.bundles, self.runtime, &profile)?);
             }
-            if profile.encrypted {
-                return Err(AppError::Bundle(BundleError::EncryptedDiskUnsupported));
-            }
-            if let RuntimeStatus::Running { .. } = self.runtime.status(id).step("machine status")? {
-                return Err(AppError::Running(id.clone()));
+            BundleDiskMode::UserData => {
+                let status = self.runtime.status(id).step("machine status")?;
+                staged_user_data = Some(userdata::collect_user_data(
+                    self.bundles,
+                    &profile,
+                    &status,
+                    guest_data,
+                )?);
             }
         }
 
         let (resolved_exit, mut secrets) = self.collect_export_state(&profile, options.include_secrets)?;
-        let disk = if options.include_disk {
-            self.bundles.disk_info(id).step("inspect the profile's disk")?
-        } else {
-            None
-        };
         let includes_disk = disk.is_some();
+        let includes_user_data = staged_user_data.is_some();
+        let effective_mode = options.disk_mode;
         let harness_permissions = self
             .profiles
             .harness_permissions(id)
             .step("load harness permissions")?;
-        let portable =
-            PortableProfile::from_profile(&profile, resolved_exit, options.include_secrets, includes_disk)
-                .with_harness_permissions(harness_permissions);
-        // The disk holds every account's folder: its names go with it (ADR 0037).
-        let portable = if includes_disk {
-            portable.with_accounts(&profile)
-        } else {
-            portable
-        };
+        let mut portable = PortableProfile::from_profile_with_mode(
+            &profile,
+            resolved_exit,
+            options.include_secrets,
+            effective_mode,
+        )
+        .with_harness_permissions(harness_permissions);
+        userdata::normalize_portable_user(&mut portable, &self.host.login_name());
+        // The disk or portable `$HOME` carries every account's folder (ADR 0037).
+        if includes_disk || includes_user_data {
+            portable = portable.with_accounts(&profile);
+        }
         if let Some(s) = secrets.as_mut() {
-            prune_export_secrets(s, &portable);
+            userdata::prune_export_secrets(s, &portable);
         }
         let (exit_kind, exit_endpoint) = exit_preview(&portable.exit);
         let secret_count = secrets.as_ref().map_or(0, count_portable_secrets);
         let manifest = BundleManifest {
-            format_version: BUNDLE_FORMAT_VERSION,
+            format_version: userdata::export_version(effective_mode, disk, options.legacy_format),
             exported_at_unix: self.bundles.now_unix(),
             app_version: app_version.to_owned(),
             profile_name: portable.name.clone(),
@@ -134,6 +165,9 @@ where
             includes_disk,
             disk_logical_bytes: disk.map_or(0, |d| d.logical_bytes),
             disk_allocated_bytes: disk.map_or(0, |d| d.allocated_bytes),
+            disk_arch: includes_disk.then(|| userdata::host_arch().to_owned()),
+            includes_user_data,
+            user_data_bytes: staged_user_data.as_ref().map_or(0, StagedUserData::uncompressed_bytes),
         };
         let output_bytes = self
             .bundles
@@ -145,6 +179,7 @@ where
                 profile: &portable,
                 secrets: secrets.as_ref().filter(|s| !s.is_empty()),
                 include_disk: includes_disk,
+                user_data_path: staged_user_data.as_ref().and_then(StagedUserData::path),
             })
             .step("write the profile bundle")?;
         Ok(BundleExportReport {
@@ -172,8 +207,12 @@ where
         validate_unlock_passphrase(passphrase)?;
         let unpacked = self
             .bundles
-            .unpack_bundle(in_path, passphrase)
+            .unpack_bundle(in_path, passphrase, options.disk_limit())
             .step("unpack the profile bundle")?;
+        userdata::check_disk_arch(
+            unpacked.manifest.includes_disk,
+            unpacked.manifest.disk_arch.as_deref(),
+        )?;
         unpacked.profile.device.validate()?;
         // An imported profile is a machine of its own, never a Direct VPS one.
         unpacked.profile.device.validate_user(false)?;
@@ -184,14 +223,16 @@ where
 
         let vault_id = VaultId::generate(&mut rand::rng());
         let actual_disk_bytes = unpacked.disk.as_ref().map(StagedDisk::logical_bytes);
+        let includes_user_data = unpacked.user_data.is_some();
         let imported_permissions = unpacked.profile.harness_permissions.clone();
-        let (mut profile, reconciled_secrets) = unpacked.profile.into_profile(
+        let (mut profile, reconciled_secrets) = unpacked.profile.into_profile_with_user_data(
             unpacked.secrets,
             initial_id,
             chosen_name,
             Some(vault_id.clone()),
             self.host.limits(),
             actual_disk_bytes,
+            includes_user_data,
         )?;
 
         let has_secrets = !reconciled_secrets.is_empty();
@@ -218,33 +259,50 @@ where
             return Err(err);
         }
 
-        if let Some(staged) = unpacked.disk
-            && let Err(err) = self
-                .bundles
-                .commit_disk(&profile.id, staged)
-                .step("install the imported profile's disk")
-        {
-            let _ = self.profiles.delete(&profile.id);
+        let cleanup_profile = |id: &ProfileId| {
+            let _ = self.profiles.delete(id);
             if has_secrets {
                 let _ = SecretVault::set(self.vault, &vault_id, &ProfileSecrets::default());
             }
+        };
+        if let Some(staged) = unpacked.disk
+            && let Err(err) = self.bundles.commit_disk(&profile.id, staged).step("install the imported profile's disk")
+        {
+            cleanup_profile(&profile.id);
             return Err(err);
         }
-
+        if let Some(staged) = unpacked.user_data
+            && let Err(err) = self
+                .bundles
+                .commit_user_data(&profile.id, staged)
+                .step("install the imported profile's user data")
+        {
+            cleanup_profile(&profile.id);
+            return Err(err);
+        }
         if !imported_permissions.is_empty()
             && let Err(err) = self
                 .profiles
                 .set_harness_permissions(&profile.id, &imported_permissions)
                 .step("save imported harness permissions")
         {
-            let _ = self.profiles.delete(&profile.id);
-            if has_secrets {
-                let _ = SecretVault::set(self.vault, &vault_id, &ProfileSecrets::default());
-            }
+            cleanup_profile(&profile.id);
             return Err(err);
         }
 
         Ok((profile, unpacked.manifest))
+    }
+
+    /// Restores any pending cross-OS user data staged during import into a newly started profile.
+    pub fn apply_pending_user_data(
+        &self,
+        id: &ProfileId,
+        guest_data: &dyn GuestUserData,
+    ) -> Result<bool, AppError> {
+        let profile = load(self.profiles, id)?;
+        self.bundles
+            .apply_pending_user_data(id, &mut |tar_gz| guest_data.restore_home(&profile, tar_gz))
+            .step("restore the imported profile's user data")
     }
 
     fn collect_export_state(
@@ -273,7 +331,7 @@ where
                 // Drop any stale inline exit credentials before copying the saved proxy's password.
                 s.exit = ExitSecrets::default();
                 if include_secrets && saved.proxy.user.is_some() {
-                    let ps = ProxyVault::get(self.vault, id).step("read the proxy's password")?;
+                    let ps = crate::stored::saved_secrets(&saved, self.vault, self.proxies)?;
                     s.exit.proxy_password = ps.password;
                 }
             }
@@ -294,12 +352,12 @@ where
         let profiles = self.profiles.list().step("list profiles")?;
         let name = if let Some(custom) = override_name {
             let checked = profile_name(custom)?;
-            if name_taken(&checked, &profiles) {
+            if userdata::name_taken(&checked, &profiles) {
                 return Err(AppError::Exists(checked));
             }
             checked
         } else {
-            non_colliding_name(bundle_name, &profiles)
+            userdata::non_colliding_name(bundle_name, &profiles)
         };
         let unreadable = self.profiles.unreadable().step("read the profile folders")?;
         let taken = |id: &ProfileId| {
@@ -310,43 +368,6 @@ where
         let id = ProfileId::from_name(&name, taken, &mut rand::rng());
         Ok((name, id))
     }
-}
-
-fn prune_export_secrets(secrets: &mut ProfileSecrets, portable: &PortableProfile) {
-    secrets.disk_key = None;
-    if !portable.exit.has_secrets() {
-        secrets.exit = ExitSecrets::default();
-    }
-    if !portable.entry.has_secrets() {
-        secrets.entry = ExitSecrets::default();
-    }
-    secrets.providers.retain(|p, _| portable.providers.contains(p));
-    secrets
-        .endpoints
-        .retain(|n, _| portable.endpoint_keys.contains(n));
-    secrets.variables.retain(|n, _| portable.variables.contains(n));
-}
-
-fn name_taken(name: &str, profiles: &[Profile]) -> bool {
-    let low = name.to_lowercase();
-    profiles.iter().any(|p| p.name.to_lowercase() == low)
-}
-
-fn non_colliding_name(raw: &str, profiles: &[Profile]) -> String {
-    let base = profile_name(raw).unwrap_or_else(|_| "Imported profile".to_owned());
-    if !name_taken(&base, profiles) {
-        return base;
-    }
-    for n in 2u32.. {
-        let suffix = format!(" ({n})");
-        let max_base = PROFILE_NAME_MAX.saturating_sub(suffix.len());
-        let trimmed: String = base.chars().take(max_base).collect();
-        let candidate = format!("{}{suffix}", trimmed.trim_end());
-        if !name_taken(&candidate, profiles) {
-            return candidate;
-        }
-    }
-    unreachable!("unbounded counter always finds a free display name")
 }
 
 #[cfg(test)]

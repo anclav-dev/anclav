@@ -20,7 +20,7 @@ pub(super) fn reported(name: &str, s: &Status) -> ProjectStatus {
             held_back_count: s.held.len(),
             guest_kept: s.guest_kept.clone(),
             guest_kept_count: s.guest_kept.len(),
-            not_synced: s.skipped,
+            not_synced: s.read_errors(),
             put_back: s.put_back,
             review_count: s.review.len(),
             to_review: s

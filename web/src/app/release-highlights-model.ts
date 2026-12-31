@@ -6,7 +6,7 @@
      disabled inside Tauri. */
 import { STORAGE_KEYS, readStored, removeStored, writeStored } from '~/shared/storage'
 
-export const RELEASE_HIGHLIGHTS_VERSION = '0.4.2'
+export const RELEASE_HIGHLIGHTS_VERSION = '0.4.3'
 
 let seenInRun = false
 

@@ -1,8 +1,8 @@
-/* Non-intrusive one-time «What's new in 0.4.2» dialog shown over the live
+/* Non-intrusive one-time «What's new in 0.4.3» dialog shown over the live
    workspace for existing users who just upgraded (profiles stay visible behind
    the backdrop; brand-new users completing 3-step onboarding never see it). */
 import { useCallback, useEffect, useState } from 'react'
-import { FolderSyncIcon, PlugIcon, RadarIcon, SparklesIcon } from 'lucide-react'
+import { FolderSyncIcon, NetworkIcon, PackageIcon, ShieldCheckIcon } from 'lucide-react'
 
 import { api } from '~/shared/api'
 import { t } from '~/shared/i18n'
@@ -29,7 +29,7 @@ const MAX_POLL_ATTEMPTS = 80
 type HighlightSettingsSection = 'appearance' | 'integrations'
 
 type HighlightItem = {
-  icon: typeof RadarIcon
+  icon: typeof ShieldCheckIcon
   title: string
   body: string
 }
@@ -37,24 +37,24 @@ type HighlightItem = {
 function getHighlights(): HighlightItem[] {
   return [
     {
-      icon: RadarIcon,
-      title: t('1-click local VPN & proxy detection'),
-      body: t('Detect running local SOCKS5 and HTTP VPN bridges right inside profile network setup and Settings.'),
+      icon: ShieldCheckIcon,
+      title: t('Stronger profile isolation (v14 image)'),
+      body: t('Per-profile private subnets, unlinkable disk serials, hidden /proc, hardened SSH sessions, and neutral hardware identifiers.'),
     },
     {
-      icon: PlugIcon,
-      title: t('Control SSH auto-start'),
-      body: t('Stop editors from waking turned-off local VMs on reconnect, with clearer wake sources in the journal.'),
+      icon: NetworkIcon,
+      title: t('SSH Jump Host exits'),
+      body: t('Route SSH Proxy exits through a pinned bastion host with independent host-key verification and encrypted vault credentials.'),
+    },
+    {
+      icon: PackageIcon,
+      title: t('Cross-OS & 256 GiB profile bundles'),
+      body: t('Transfer user data across macOS, Linux, and Windows, or export sparse disks up to 256 GiB with safer snapshot restores.'),
     },
     {
       icon: FolderSyncIcon,
-      title: t('Faster, safer project sync'),
-      body: t('Scans only changed folders per batch and protects local files after guest read errors or name clashes.'),
-    },
-    {
-      icon: SparklesIcon,
-      title: t('Linux AppImage & 3-OS polish'),
-      body: t('Self-contained offline Linux AppImage, cleaner proxy and server pagination, and smoother Windows WSL2 SSH sync.'),
+      title: t('Faster sync & safer recovery'),
+      body: t('Faster content scanning, post-restore host file protection, and cleaner Direct VPS environments.'),
     },
   ]
 }

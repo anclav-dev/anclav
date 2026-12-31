@@ -18,15 +18,16 @@ const SSH_ENTRY_DOWN_CODE: &str = "entrySshDown";
 const SSH_ENTRY_NOT_RUNNING: &str = "the entry SSH tunnel is not running";
 
 #[derive(Debug)]
-pub struct ReachService<'a, S, V, X, P> {
+pub struct ReachService<'a, S, V, X, P, B> {
+    pub servers: &'a B,
     pub store: &'a S,
     pub vault: &'a V,
     pub exits: &'a X,
     pub proxies: &'a P,
 }
 
-impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: ProxyStore>
-    ReachService<'_, S, V, X, P>
+impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: ProxyStore, B: crate::ServerStore>
+    ReachService<'_, S, V, X, P, B>
 {
     /// Asks the saved exit for every needed host using no global entry hop.
     pub fn check(&self, id: &ProfileId) -> Result<ExitReach, AppError> {
@@ -52,7 +53,11 @@ impl<S: ProfileStore, V: SecretVault + ProxyVault, X: ExitReachability, P: Proxy
             PublicExit::WireGuard(_) => return Ok(ExitReach::Tunnel),
             // An SSH exit to a kept server goes through that server's route: it
             // is checked through the running machine, never dialed from here.
-            PublicExit::Ssh(ref ssh) if ssh.server.is_some() => return Ok(ExitReach::Tunnel),
+            PublicExit::Ssh(_)
+                if crate::ssh_exit_link::requires_server_route(&profile.exit, self.servers)? =>
+            {
+                return Ok(ExitReach::Tunnel);
+            }
             PublicExit::Tor(_) => return Ok(ExitReach::Tor),
             PublicExit::System
             | PublicExit::Http(_)

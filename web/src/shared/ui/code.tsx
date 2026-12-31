@@ -3,8 +3,8 @@
 
    - `InlineCode` — a name inside a sentence, in the mono stack at the size
      of the text around it.
-   - `CommandBlock` — a command on its own line, its copy button beside it
-     (T3 `CommandBlock`); the caller passes the button. */
+   - `CommandBlock` — a command on its own line with a copy button beside it;
+     the caller passes the button. */
 import type { ReactNode } from 'react'
 import { cn } from '~/shared/lib/cn'
 

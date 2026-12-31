@@ -328,6 +328,9 @@ pub fn start(
     book: &Arc<crate::activity::Book>,
 ) -> Result<NetAsks> {
     let mut net = anclav_net::Network::new(nic, cfg).context("set up the network")?;
+    if let Some(reconnects) = crate::network_ssh::ssh_reconnects() {
+        net.with_ssh_reconnects(reconnects);
+    }
     #[cfg(feature = "test-hooks")]
     test_locate(&mut net, run_dir);
     #[cfg(not(feature = "test-hooks"))]

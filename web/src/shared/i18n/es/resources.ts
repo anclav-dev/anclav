@@ -124,6 +124,12 @@ export const esResources: Record<string, string> = {
   'Delete snapshot?': '¿Eliminar instantánea?',
   'Delete snapshot «{name}»? This cannot be undone.': '¿Eliminar la instantánea «{name}»? Esta acción no se puede deshacer.',
   'Snapshot created': 'Instantánea creada',
+  'Back up the current disk first?': '¿Guardar primero el disco actual?',
+  'Back up and restore': 'Guardar y restaurar',
+  'The older snapshot {name} has no recorded disk size and may be incomplete. anclav will back up the current disk before restoring this snapshot.': 'La instantánea antigua «{name}» no indica el tamaño del disco y podría estar incompleta. Antes de restaurarla, anclav guardará una copia del disco actual.',
+  'The disk image is empty or its size differs from the snapshot record.': 'La imagen de disco está vacía o su tamaño difiere del registrado en la instantánea.',
+  'Restore did not finish. You can find backup {id} in the snapshot list.': 'La restauración no terminó. Busca la copia de seguridad {id} en la lista de instantáneas.',
+  'Snapshot restored. The previous disk is in the snapshot list.': 'Instantánea restaurada. El disco anterior está en la lista de instantáneas.',
   'Snapshot restored': 'Instantánea restaurada',
   'Snapshot deleted': 'Instantánea eliminada',
   'This snapshot is not there any more.': 'Esta instantánea ya no existe.',
@@ -219,4 +225,6 @@ export const esResources: Record<string, string> = {
   'Space this profile takes on disk out of its limit': 'Espacio que ocupa este perfil en disco respecto a su límite',
   'This profile runs directly on your server': 'Este perfil se ejecuta directamente en tu servidor',
   'Snapshot pages': 'Páginas de instantáneas',
+  'Back up the current disk before restoring this older snapshot.':
+    'Haz una copia de seguridad del disco actual antes de restaurar esta instantánea antigua.',
 }
