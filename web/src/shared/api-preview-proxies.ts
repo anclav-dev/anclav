@@ -207,42 +207,19 @@ export function previewProxiesApi(
     probeProxyProtocol: line => later(probePreviewProxyProtocol(line)),
     detectLocalProxies: () => later([]),
     parseProxyList: (text, defaultKind) => later(parsePreviewLines(text, defaultKind)),
-    async checkProxyList(text, defaultKind) {
+    async checkProxyList(text, defaultKind, runId) {
       const parsed = parsePreviewLines(text, defaultKind)
       const events: ProxyCheckEvent[] = []
       for (let i = 0; i < parsed.entries.length; i++) {
         await new Promise(resolve => setTimeout(resolve, CHECK_STEP_MS))
         const check = fakeCheck(i)
-        const event = { id: parsed.entries[i].key, check }
+        const event = { id: parsed.entries[i].key, check, runId }
         events.push(event)
         for (const l of checkListeners) l(event)
       }
       return events
     },
-    importProxyList(text, defaultKind, onlyKeys, checks) {
-      const parsed = parsePreviewLines(text, defaultKind)
-      const filter = onlyKeys ? new Set(onlyKeys) : null
-      const added: SavedProxyView[] = []
-      let skippedDuplicates = 0
-      for (const entry of parsed.entries) {
-        if (filter && !filter.has(entry.key)) continue
-        if (entry.alreadySaved) { skippedDuplicates++; continue }
-        const item: SavedProxyView = {
-          id: `a1b2c3d4e5${String(nextId++).padStart(2, '0')}`,
-          kind: entry.kind,
-          endpoint: entry.endpoint,
-          user: entry.user,
-          hasPassword: entry.hasPassword,
-          names: 'proxy',
-          lastCheck: checks?.[entry.key],
-          profileCount: 0,
-          profiles: [],
-        }
-        savedProxies = [...savedProxies, item]
-        added.push(item)
-      }
-      return later({ added, skippedDuplicates })
-    },
+    importProxyList,
     async copyProxyExport(id, format: ProxyExportFormat) {
       const found = savedProxies.find(p => p.id === id)
       if (!found) throw new CoreError({ kind: 'notFound', code: 'proxyNotFound', params: { id } })
@@ -275,4 +252,38 @@ export function previewEntryViewOf(entry: EntryRouteInput): EntryRouteView {
     kind: entry.kind, endpoint: entry.endpoint, user: entry.user, hasPassword: Boolean(entry.password),
     port: entry.port, serverId: entry.serverId,
   }
+}
+
+const importProxyList: ProxiesApi['importProxyList'] = (text, defaultKind, onlyKeys, checks, replacePasswords) => {
+  const parsed = parsePreviewLines(text, defaultKind)
+  const filter = onlyKeys ? new Set(onlyKeys) : null
+  const added: SavedProxyView[] = []
+  const updated: SavedProxyView[] = []
+  let skippedDuplicates = 0
+  for (const entry of parsed.entries) {
+    if (filter && !filter.has(entry.key)) continue
+    if (replacePasswords) {
+      const saved = savedProxies.find(p => p.kind === entry.kind && p.endpoint === entry.endpoint && p.user === entry.user)
+      if (saved && entry.hasPassword) {
+        saved.lastCheck = saved.names === 'proxy' ? checks?.[entry.key] : undefined
+        updated.push(saved)
+      }
+      continue
+    }
+    if (entry.alreadySaved) { skippedDuplicates++; continue }
+    const item: SavedProxyView = {
+      id: `a1b2c3d4e5${String(nextId++).padStart(2, '0')}`,
+      kind: entry.kind,
+      endpoint: entry.endpoint,
+      user: entry.user,
+      hasPassword: entry.hasPassword,
+      names: 'proxy',
+      lastCheck: checks?.[entry.key],
+      profileCount: 0,
+      profiles: [],
+    }
+    savedProxies = [...savedProxies, item]
+    added.push(item)
+  }
+  return Promise.resolve({ added, updated, skippedDuplicates })
 }

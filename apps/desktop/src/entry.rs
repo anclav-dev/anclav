@@ -1,15 +1,15 @@
 //! Entry hop commands & views for Settings → Network (global default) and
 //! Profile → Network (per-profile override), ADR 0029.
 //! Secrets never leave the core: saved proxy passwords are kept when the password
-//! field is left empty for the same user, and WireGuard configs come from a `.conf` file.
+//! field is left empty for the same proxy and user, and WireGuard configs come from a `.conf` file.
 
+use crate::AppHandle;
 use anclav_app::{
     ProfileEntryChoice, default_entry_config, effective_entry_route, profile_entry_config,
     save_default_entry, set_profile_entry as apply_profile_entry,
 };
 use anclav_domain::{EntryConfig, EntryError, EntryOverride, EntryRoute, Profile, ProxyKind};
 use serde::{Deserialize, Serialize};
-use crate::AppHandle;
 
 use crate::core::Core;
 use crate::dialogs;
@@ -77,7 +77,7 @@ pub struct EntryOverrideView {
     pub effective: EntryRouteView,
 }
 
-/// Route input sent from the UI; an empty password keeps the saved one for the same user.
+/// Route input sent from the UI; an empty password keeps the saved one for the same proxy and user.
 #[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntryRouteInput {

@@ -50,7 +50,7 @@ function proxySummary(p: SavedProxyView): string {
   if (p.lastCheck) {
     if (p.lastCheck.ok) {
       if (p.lastCheck.ip) parts.push(p.lastCheck.ip)
-      parts.push(`${p.lastCheck.rttMs} ms`)
+      parts.push(t('Check took {n} ms', { n: p.lastCheck.rttMs }))
     } else {
       parts.push((p.lastCheck.why ? whyWords(p.lastCheck.why) : '') || t('Unreachable'))
     }
@@ -212,17 +212,14 @@ function useProxyLibraryState() {
   const list = changed ?? (state.status === 'ready' ? state.value : null)
 
   useEffect(() => api.onProxyCheck(ev => {
-    setChanged(prev => {
-      const base = prev ?? (state.status === 'ready' ? state.value : null)
-      return base ? base.map(p => (p.id === ev.id ? { ...p, lastCheck: ev.check } : p)) : prev
-    })
+    // Only the final response has been compared with the current credentials.
     setCheckingIds(prev => {
       if (!prev.has(ev.id)) return prev
       const next = new Set(prev)
       next.delete(ev.id)
       return next
     })
-  }), [state])
+  }), [])
 
   const checkIds = (ids: string[]) => {
     if (ids.length === 0) return
@@ -359,7 +356,11 @@ export function ProxyLibrarySection() {
       />
       <ProxyLibraryDialogs
         importing={importing} onImportingChange={setImporting}
-        onImported={added => { if (added.length > 0) setChanged(prev => [...(prev ?? list), ...added]) }}
+        onImported={saved => setChanged(prev => {
+          const merged = new Map((prev ?? list).map(p => [p.id, p]))
+          for (const proxy of saved) merged.set(proxy.id, proxy)
+          return [...merged.values()]
+        })}
         deleting={deleting} onCloseDelete={() => setDeleting(null)} onConfirmDelete={confirmDelete}
         qualityProxy={qualityProxy} onCloseQuality={() => setQualityProxy(null)}
         exportProxy={exportProxy} onCloseExport={() => setExportProxy(null)}

@@ -1,23 +1,14 @@
 //! An entry hop as the page sends it (ADR 0029), made into the hop's config.
 
-use anclav_domain::{Credentials, DEFAULT_TOR_PORT, EntryConfig, Exit, Proxy, ProxyNames, ServerId};
+use anclav_domain::{DEFAULT_TOR_PORT, EntryConfig, Exit, ServerId};
 
 use crate::core::Core;
 use crate::entry::EntryRouteInput;
 use crate::error::{Code, CommandError};
-use crate::proxy_views::{parse_endpoint, parse_proxy_id};
+use crate::proxy_views::{parse_proxy_id, typed_proxy};
 
 fn non_empty(s: Option<&String>) -> Option<&str> {
     s.map(|v| v.trim()).filter(|v| !v.is_empty())
-}
-
-fn saved_entry_password<'a>(current: &'a EntryConfig, user: &str) -> Option<&'a str> {
-    match current {
-        EntryConfig::Http(p) | EntryConfig::Socks5(p) => {
-            p.auth().filter(|c| c.user == user).map(|c| c.password.as_str())
-        }
-        _ => None,
-    }
 }
 
 /// The entry hop the page picked. A proxy comes from the person's proxy list
@@ -40,25 +31,17 @@ pub(crate) fn config_from(
 }
 
 fn typed(input: &EntryRouteInput, current: &EntryConfig) -> Result<EntryConfig, CommandError> {
-    let build_proxy = || -> Result<Proxy, CommandError> {
-        let text = non_empty(input.endpoint.as_ref()).ok_or_else(|| CommandError::new(Code::ProxyAddress))?;
-        let (host, port) = parse_endpoint(text)?;
-        let auth = match non_empty(input.user.as_ref()) {
-            None => None,
-            Some(user) => {
-                let password = match non_empty(input.password.as_ref()) {
-                    Some(p) => p.to_owned(),
-                    None => saved_entry_password(current, user)
-                        .ok_or_else(|| CommandError::new(Code::ProxyPassword))?
-                        .to_owned(),
-                };
-                Some(Credentials {
-                    user: user.to_owned(),
-                    password,
-                })
-            }
+    let build_proxy = || {
+        let previous = match (input.kind.as_str(), current) {
+            ("http", EntryConfig::Http(p)) | ("socks5", EntryConfig::Socks5(p)) => Some(p),
+            _ => None,
         };
-        Ok(Proxy::new(&host, port, auth)?.with_names(ProxyNames::Proxy))
+        typed_proxy(
+            input.endpoint.as_deref(),
+            input.user.as_deref(),
+            input.password.as_deref(),
+            previous,
+        )
     };
     match input.kind.as_str() {
         "off" => Ok(EntryConfig::Off),
@@ -90,9 +73,28 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
 
     use anclav_app::SaveProxyInput;
-    use anclav_domain::ProxyKind;
+    use anclav_domain::{ProxyKind, ProxyNames};
 
     use super::*;
+
+    #[test]
+    fn typed_hops_never_forward_credentials_to_a_different_endpoint() {
+        let mut input = EntryRouteInput {
+            kind: "socks5".into(),
+            endpoint: Some("hop.example:1080".into()),
+            user: Some("alice".into()),
+            password: Some(" pw ".into()),
+            ..EntryRouteInput::default()
+        };
+        let saved = typed(&input, &EntryConfig::Off).unwrap();
+        input.password = None;
+        assert_eq!(typed(&input, &saved).unwrap(), saved);
+        input.kind = "http".into();
+        assert_eq!(typed(&input, &saved).unwrap_err().code, Code::ProxyPassword);
+        input.kind = "socks5".into();
+        input.endpoint = Some("other.example:1080".into());
+        assert_eq!(typed(&input, &saved).unwrap_err().code, Code::ProxyPassword);
+    }
 
     #[test]
     fn an_entry_hop_takes_a_proxy_of_the_list_with_its_password() {

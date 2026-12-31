@@ -150,9 +150,9 @@ const coreApi: CoreApi = {
   checkProxies: (ids, profileId) => call('check_proxies', { ids, profileId: profileId ?? null }),
   probeProxyProtocol: (line, profileId) => call('probe_proxy_protocol', { line, profileId: profileId ?? null }),
   parseProxyList: (text, defaultKind) => call('parse_proxy_list', { text, defaultKind }),
-  checkProxyList: (text, defaultKind) => call('check_proxy_list', { text, defaultKind }),
-  importProxyList: (text, defaultKind, onlyKeys, checks) =>
-    call('import_proxy_list', { text, defaultKind, onlyKeys: onlyKeys ?? null, checks: checks ?? null }),
+  checkProxyList: (text, defaultKind, runId) => call('check_proxy_list', { text, defaultKind, runId }),
+  importProxyList: (text, defaultKind, onlyKeys, checks, replacePasswords = false) =>
+    call('import_proxy_list', { text, defaultKind, replacePasswords, onlyKeys: onlyKeys ?? null, checks: checks ?? null }),
   copyProxyExport: (id, format) => call('copy_proxy_export', { id, format }),
   copyProxyPassword: target => call('copy_proxy_password', { target }),
   onProxyCheck: listener => subscribe('proxy-check', listener),

@@ -20,15 +20,17 @@ fn proxy_lib_check_and_import_parse() {
             .cmd,
         Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Import {
             source,
+            replace_passwords: false,
             kind: proxy_lib::ProxyKindArg::Socks5,
         }) if source == "/tmp/proxies.txt"
     ));
     assert!(matches!(
-        Cli::try_parse_from(["anclav", "proxy-lib", "import", "-", "--kind", "http"])
+        Cli::try_parse_from(["anclav", "proxy-lib", "import", "-", "--kind", "http", "--replace-passwords"])
             .unwrap()
             .cmd,
         Cmd::ProxyLib(proxy_lib::ProxyLibCmd::Import {
             source,
+            replace_passwords: true,
             kind: proxy_lib::ProxyKindArg::Http,
         }) if source == "-"
     ));

@@ -28,6 +28,7 @@ const WORDS: Record<string, () => string> = {
   timedOut: () => t('No answer'),
   proxyUnreachable: () => t('The proxy cannot be reached'),
   proxyTimedOut: () => t('The proxy does not answer'),
+  proxyAuthUnsupported: () => t('The proxy did not accept password authentication'),
   proxyLoginRefused: () => t('The proxy refused the login'),
   proxyWantsLogin: () => t('The proxy wants a login'),
   proxyFailed: () => t('The proxy refused the connection'),

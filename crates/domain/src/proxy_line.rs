@@ -53,7 +53,7 @@ pub enum ProxyLineError {
     Shape,
     #[error("the line has no port: add it as host:port")]
     PortMissing,
-    #[error("a % in the user or password is not followed by two hex digits")]
+    #[error("encode #, /, ? and % in proxy credentials as %23, %2F, %3F and %25")]
     Escape,
     #[error("proxy host must be a host name or an IP address")]
     Host,
@@ -137,11 +137,23 @@ impl ProxyLine {
             return Err(ProxyLineError::SeveralLines);
         }
         let (kind, rest) = match line.split_once("://") {
-            Some((scheme, rest)) => (Some(kind_of(scheme)?), cut_path(rest)),
-            None => (None, line.strip_suffix('/').unwrap_or(line)),
+            Some((scheme, rest)) => (Some(kind_of(scheme)?), cut_path(rest)?),
+            None => (None, line),
         };
         let found = if rest.contains('@') {
-            with_at(rest)?
+            if kind.is_some() {
+                let (auth, address) = rest.rsplit_once('@').ok_or(ProxyLineError::Shape)?;
+                let (host, port) = host_port(address)?;
+                let (user, password) = login(auth)?;
+                Found {
+                    host,
+                    port,
+                    user: Some(user),
+                    password,
+                }
+            } else {
+                with_at(rest)?
+            }
         } else {
             with_colons(rest)?
         };
@@ -204,8 +216,15 @@ fn kind_of(scheme: &str) -> Result<ProxyKind, ProxyLineError> {
 }
 
 /// A URL's path, query and fragment say nothing about the proxy.
-fn cut_path(rest: &str) -> &str {
-    rest.split(['/', '?', '#']).next().unwrap_or_default()
+fn cut_path(rest: &str) -> Result<&str, ProxyLineError> {
+    let Some((authority, tail)) = rest.split_once(['/', '?', '#']) else {
+        return Ok(rest);
+    };
+    // A delimiter in unescaped userinfo could turn a password into a port.
+    if tail.contains('@') {
+        return Err(ProxyLineError::Escape);
+    }
+    Ok(authority)
 }
 
 /// The parts of a line before they are checked.
@@ -297,7 +316,9 @@ fn side<'a>(address: &'a str, login: &'a str) -> Result<Side<'a>, ProxyLineError
 fn with_at(text: &str) -> Result<Found<'_>, ProxyLineError> {
     // The address of the usual form follows the last @ (a password may hold one);
     // the address of the other comes first.
-    let usual = text.rsplit_once('@').map(|(login, address)| side(address, login));
+    let usual = text
+        .rsplit_once('@')
+        .map(|(login, address)| side(address.strip_suffix('/').unwrap_or(address), login));
     let reversed = text.split_once('@').map(|(address, login)| side(address, login));
     let (Some(usual), Some(reversed)) = (usual, reversed) else {
         return Err(ProxyLineError::Shape);
@@ -329,7 +350,7 @@ fn with_colons(text: &str) -> Result<Found<'_>, ProxyLineError> {
     let Some((port, login_part)) = rest.split_once(':') else {
         return Ok(Found {
             host,
-            port: port_of(rest)?,
+            port: port_of(rest.strip_suffix('/').unwrap_or(rest))?,
             user: None,
             password: None,
         });

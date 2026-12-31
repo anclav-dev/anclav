@@ -2,7 +2,7 @@
 //! its lock, and its secrets from the vault.
 
 use anclav_domain::{
-    Exit, ExitSecrets, Profile, ProfileId, ProfileSecrets, ProxySecrets, PublicExit, VaultId,
+    Exit, ExitSecrets, Profile, ProfileId, ProfileSecrets, ProxySecrets, PublicExit, SavedProxy, VaultId,
 };
 
 use crate::error::{AppError, StepExt};
@@ -186,6 +186,24 @@ pub(crate) fn whole_exit(profile: &Profile, secrets: ExitSecrets) -> Result<Exit
         })
 }
 
+/// Readers may already hold a profile lock and cannot take the proxy lock in
+/// reverse order. Verify that the endpoint still owns the secret just read.
+pub(crate) fn saved_secrets(
+    saved: &SavedProxy,
+    vault: &impl ProxyVault,
+    proxies: &impl ProxyStore,
+) -> Result<ProxySecrets, AppError> {
+    if saved.proxy.user.is_none() {
+        return Ok(ProxySecrets::default());
+    }
+    let secrets = ProxyVault::get(vault, &saved.id).step("read the proxy's password")?;
+    let current = proxies.load(&saved.id).step("recheck saved proxy")?;
+    if current.is_none_or(|p| p.key() != saved.key()) {
+        return Err(AppError::ProxyNotFound(saved.id.clone()));
+    }
+    Ok(secrets)
+}
+
 /// Resolves a profile's exit into a concrete [`Exit`], reusing already-loaded
 /// `exit_secrets` for inline exits and looking up `PublicExit::Saved` in
 /// `proxies` + `vault`.
@@ -200,11 +218,7 @@ pub(crate) fn resolve_exit_with<V: ProxyVault>(
             .load(id)
             .step("load saved proxy")?
             .ok_or_else(|| AppError::ProxyNotFound(id.clone()))?;
-        let secrets = if saved.proxy.user.is_some() {
-            ProxyVault::get(vault, id).step("read the proxy's password")?
-        } else {
-            ProxySecrets::default()
-        };
+        let secrets = saved_secrets(&saved, vault, proxies)?;
         return saved.join(secrets.password).map_err(|source| AppError::Exit {
             id: profile.id.clone(),
             source,

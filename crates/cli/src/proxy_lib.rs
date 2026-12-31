@@ -69,6 +69,9 @@ pub enum ProxyLibCmd {
     Import {
         /// Path to a text file with one proxy per line, or `-` to read from stdin.
         source: String,
+        /// Only replace passwords on matching saved proxies. No connectivity check is performed.
+        #[arg(long)]
+        replace_passwords: bool,
         /// Default protocol for lines without a scheme (`socks5` or `http`).
         #[arg(long, value_enum, default_value_t = ProxyKindArg::Socks5)]
         kind: ProxyKindArg,
@@ -126,7 +129,11 @@ pub fn run(ctx: &Ctx, cmd: ProxyLibCmd) -> Result<()> {
             Ok(())
         }
         ProxyLibCmd::Check { id } => ops::check(ctx, id.as_deref()),
-        ProxyLibCmd::Import { source, kind } => ops::import(ctx, &source, kind),
+        ProxyLibCmd::Import {
+            source,
+            kind,
+            replace_passwords,
+        } => ops::import(ctx, &source, kind, replace_passwords),
     }
 }
 

@@ -1,11 +1,10 @@
 //! Shared proxy library use cases: list, save/dedup, update, delete (with safe
 //! detach into referencing profiles), bulk import, and batch reachability checks.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use anclav_domain::{
-    Exit, ExitError, Profile, ProxyCheck, ProxyId, ProxyKey, ProxyNames, ProxySecrets, PublicExit,
-    PublicProxy, SavedProxy,
+    Exit, Profile, ProxyId, ProxyKey, ProxyNames, ProxySecrets, PublicExit, PublicProxy, SavedProxy,
 };
 use rand::Rng;
 
@@ -15,15 +14,14 @@ mod helpers;
 mod list_check;
 
 use self::helpers::{
-    clean_name, clean_opt, failed_check, fresh_id, missing_secret_check, resolve_password, validate_proxy,
-    write_secret,
+    clean_name, fresh_id, resolve_password, save_with_passwords, validate_proxy, write_secret,
 };
 pub use self::list_check::ListedProxy;
 use crate::check_entry::{CheckRoute, check_entry};
 use crate::entry::BootEntry;
 use crate::error::{AppError, StepExt};
 pub use crate::ports::{BulkImportItem, BulkImportReport, SaveProxyInput};
-use crate::ports::{ProfileStore, ProxyBatchCheck, ProxyStore, ProxyVault, SecretVault};
+use crate::ports::{ProfileStore, ProxyStore, ProxyVault, SecretVault};
 use crate::stored::{update as update_profile, vault_key};
 
 #[derive(Debug)]
@@ -61,18 +59,22 @@ where
 
     /// Resolves a saved proxy into its concrete `Exit` with its password from the vault.
     pub fn resolve(&self, id: &ProxyId) -> Result<Exit, AppError> {
+        let _lock = self.proxies.lock().step("lock saved proxies")?;
         let saved = self.get(id)?;
-        let secrets = if saved.proxy.user.is_some() {
-            ProxyVault::get(self.vault, id).step("read the proxy's password")?
-        } else {
-            ProxySecrets::default()
-        };
         saved
-            .join(secrets.password)
+            .join(self.secrets(&saved)?.password)
             .map_err(|source| AppError::ProxyExit {
                 id: id.clone(),
                 source,
             })
+    }
+
+    fn secrets(&self, saved: &SavedProxy) -> Result<ProxySecrets, AppError> {
+        if saved.proxy.user.is_some() {
+            ProxyVault::get(self.vault, &saved.id).step("read the proxy's password")
+        } else {
+            Ok(ProxySecrets::default())
+        }
     }
 
     /// Saves a proxy into the shared library under the proxy lock, deduplicating
@@ -84,19 +86,15 @@ where
     ) -> Result<(SavedProxy, bool), AppError> {
         let _lock = self.proxies.lock().step("lock saved proxies")?;
         let name = clean_name(input.name)?;
-        let user = clean_opt(input.user);
-        let password = clean_opt(input.password);
+        let user = input.user.filter(|s| !s.is_empty());
+        let password = input.password.filter(|s| !s.is_empty());
         let host = input.host.trim().to_ascii_lowercase();
         let key = ProxyKey::new(input.kind, &host, input.port, user.as_deref());
         let existing = self.list()?;
         if let Some(mut found) = existing.iter().find(|p| p.key() == key).cloned() {
-            let final_pw = resolve_password(
-                &found.id,
-                user.as_deref(),
-                found.proxy.user.as_deref(),
-                password,
-                self.vault,
-            )?;
+            let replace = password.is_some();
+            let invalidate_check = replace || found.proxy.names != input.names;
+            let final_pw = resolve_password(&found.id, user.as_deref(), true, password, self.vault)?;
             validate_proxy(
                 &host,
                 input.port,
@@ -108,11 +106,13 @@ where
                 found.name = name;
             }
             found.proxy.names = input.names;
-            if input.last_check.is_some() {
+            if invalidate_check || input.last_check.is_some() {
                 found.last_check = input.last_check;
             }
-            write_secret(self.vault, &found.id, final_pw)?;
-            self.proxies.save(&found).step("save proxy")?;
+            let changes = final_pw.filter(|_| replace).map(|pw| (found.id.clone(), pw));
+            save_with_passwords(self.vault, changes, || {
+                self.proxies.save(&found).step("save proxy")
+            })?;
             return Ok((found, false));
         }
         validate_proxy(
@@ -152,20 +152,17 @@ where
             .cloned()
             .ok_or_else(|| AppError::ProxyNotFound(id.clone()))?;
         let name = clean_name(input.name)?;
-        let user = clean_opt(input.user);
-        let password = clean_opt(input.password);
+        let user = input.user.filter(|s| !s.is_empty());
+        let password = input.password.filter(|s| !s.is_empty());
         let host = input.host.trim().to_ascii_lowercase();
         let next_key = ProxyKey::new(input.kind, &host, input.port, user.as_deref());
         if all.iter().any(|p| &p.id != id && p.key() == next_key) {
             return Err(AppError::ProxyDuplicate);
         }
-        let final_pw = resolve_password(
-            id,
-            user.as_deref(),
-            current.proxy.user.as_deref(),
-            password,
-            self.vault,
-        )?;
+        let same_key = current.key() == next_key;
+        let replace = password.is_some();
+        let invalidate_check = !same_key || replace || current.proxy.names != input.names;
+        let final_pw = resolve_password(id, user.as_deref(), same_key, password, self.vault)?;
         validate_proxy(
             &host,
             input.port,
@@ -173,10 +170,6 @@ where
             final_pw.as_deref(),
             input.names,
         )?;
-        let endpoint_changed = current.kind != input.kind
-            || current.proxy.host != host
-            || current.proxy.port != input.port
-            || current.proxy.user != user;
         current.name = name;
         current.kind = input.kind;
         current.proxy = PublicProxy {
@@ -187,11 +180,31 @@ where
         };
         if input.last_check.is_some() {
             current.last_check = input.last_check;
-        } else if endpoint_changed {
+        } else if invalidate_check {
             current.last_check = None;
         }
-        write_secret(self.vault, id, final_pw)?;
-        self.proxies.save(&current).step("save proxy")?;
+        if same_key {
+            let changes = final_pw.filter(|_| replace).map(|pw| (id.clone(), pw));
+            save_with_passwords(self.vault, changes, || {
+                self.proxies.save(&current).step("save proxy")
+            })?;
+        } else {
+            // Neither ordering of two independent writes is safe on its own:
+            // a crash could leave one endpoint with the other's password.
+            let previous = ProxyVault::get(self.vault, id).step("read the proxy's password")?;
+            if !previous.is_empty() {
+                write_secret(self.vault, id, None)?;
+            }
+            if let Err(error) = self.proxies.save(&current).step("save proxy") {
+                if self.get(id)?.key() != next_key {
+                    write_secret(self.vault, id, previous.password)?;
+                }
+                return Err(error);
+            }
+            if final_pw.is_some() {
+                write_secret(self.vault, id, final_pw)?;
+            }
+        }
         Ok(current)
     }
 
@@ -248,17 +261,50 @@ where
         items: Vec<BulkImportItem>,
         rng: &mut impl Rng,
     ) -> Result<BulkImportReport, AppError> {
+        self.import_list(items, false, rng)
+    }
+
+    /// Password replacement is explicit and never adds new endpoints.
+    pub fn import_list(
+        &self,
+        items: Vec<BulkImportItem>,
+        replace_passwords: bool,
+        rng: &mut impl Rng,
+    ) -> Result<BulkImportReport, AppError> {
         let _lock = self.proxies.lock().step("lock saved proxies")?;
         let mut all = self.list()?;
         let mut seen_keys: HashSet<ProxyKey> = all.iter().map(SavedProxy::key).collect();
         let mut taken_ids: HashSet<ProxyId> = all.iter().map(|p| p.id.clone()).collect();
         let mut report = BulkImportReport::default();
+        let mut changes = Vec::new();
         for item in items {
             let name = clean_name(item.name)?;
-            let user = clean_opt(item.user);
-            let password = clean_opt(item.password);
+            let user = item.user.filter(|s| !s.is_empty());
+            let password = item.password.filter(|s| !s.is_empty());
             let host = item.host.trim().to_ascii_lowercase();
             let key = ProxyKey::new(item.kind, &host, item.port, user.as_deref());
+            if replace_passwords {
+                if let Some(saved) = all.iter_mut().find(|p| p.key() == key)
+                    && user.is_some()
+                    && let Some(password) = password
+                {
+                    validate_proxy(
+                        &host,
+                        item.port,
+                        user.as_deref(),
+                        Some(&password),
+                        saved.proxy.names,
+                    )?;
+                    changes.push((saved.id.clone(), password));
+                    saved.last_check = if saved.proxy.names == ProxyNames::Proxy {
+                        item.last_check
+                    } else {
+                        None
+                    };
+                    report.updated.push(saved.clone());
+                }
+                continue;
+            }
             if !seen_keys.insert(key) {
                 report.skipped_duplicates += 1;
                 continue;
@@ -284,88 +330,18 @@ where
                 },
                 last_check: item.last_check,
             };
-            write_secret(self.vault, &id, password)?;
+            if let Some(password) = password {
+                changes.push((id, password));
+            }
             all.push(saved.clone());
             report.added.push(saved);
         }
-        if !report.added.is_empty() {
-            self.proxies.save_all(&all).step("save imported proxies")?;
+        if !report.added.is_empty() || !report.updated.is_empty() {
+            save_with_passwords(self.vault, changes, || {
+                self.proxies.save_all(&all).step("save imported proxies")
+            })?;
         }
         Ok(report)
-    }
-
-    /// Runs reachability + IP/country/RTT checks for saved proxies through the
-    /// entry hop `route` resolves to (ADR 0029). Network I/O runs outside the
-    /// proxy lock; missing secrets record `ok: false` instead of aborting the
-    /// batch; results merge by id under the lock.
-    pub fn check_saved(
-        &self,
-        ids: &[ProxyId],
-        route: &CheckRoute,
-        checker: &impl ProxyBatchCheck,
-        on_progress: &mut dyn FnMut(ProxyId, ProxyCheck),
-    ) -> Result<Vec<SavedProxy>, AppError> {
-        // Each proxy goes through the entry hop its users hide behind (ADR 0029);
-        // proxies with the same hop are checked together.
-        let mut batches: Vec<(BootEntry, Vec<(String, Exit)>)> = Vec::new();
-        let mut by_id: HashMap<String, ProxyCheck> = HashMap::new();
-        for id in ids {
-            match self.resolve(id) {
-                Ok(exit) => match self.check_hop(route, id) {
-                    Ok(entry) => {
-                        let target = (id.as_str().to_owned(), exit);
-                        match batches.iter_mut().find(|(e, _)| *e == entry) {
-                            Some((_, batch)) => batch.push(target),
-                            None => batches.push((entry, vec![target])),
-                        }
-                    }
-                    Err(why) => {
-                        let check = failed_check(why);
-                        on_progress(id.clone(), check.clone());
-                        by_id.insert(id.as_str().to_owned(), check);
-                    }
-                },
-                Err(AppError::ProxyExit {
-                    source: ExitError::SecretMissing(_),
-                    ..
-                }) => {
-                    let check = missing_secret_check();
-                    on_progress(id.clone(), check.clone());
-                    by_id.insert(id.as_str().to_owned(), check);
-                }
-                Err(AppError::ProxyNotFound(_)) => {}
-                Err(e) => return Err(e),
-            }
-        }
-        let mut forward = |key: String, check: ProxyCheck| {
-            if let Ok(id) = ProxyId::try_from(key) {
-                on_progress(id, check);
-            }
-        };
-        for (entry, targets) in &batches {
-            for (k, v) in checker
-                .check_many(entry, targets, &mut forward)
-                .step("check saved proxies")?
-            {
-                by_id.insert(k, v);
-            }
-        }
-        if by_id.is_empty() {
-            return Ok(Vec::new());
-        }
-        let _lock = self.proxies.lock().step("lock saved proxies")?;
-        let mut all = self.list()?;
-        let mut updated = Vec::with_capacity(by_id.len());
-        for proxy in &mut all {
-            if let Some(check) = by_id.get(proxy.id.as_str()) {
-                proxy.last_check = Some(check.clone());
-                updated.push(proxy.clone());
-            }
-        }
-        if !updated.is_empty() {
-            self.proxies.save_all(&all).step("save proxy checks")?;
-        }
-        Ok(updated)
     }
 }
 

@@ -1,5 +1,5 @@
 /* Compact bulk proxy import dialog: parses up to 200 lines (skipping blank
-   lines and `#` comments), runs live bounded-parallel country + ping checks,
+   lines and `#` comments), runs live bounded-parallel country and connection checks,
    and lets the person add only working proxies or all parsed ones. */
 import { useEffect, useRef, useState } from 'react'
 import { GlobeIcon, RefreshCwIcon } from 'lucide-react'
@@ -25,6 +25,7 @@ import { Textarea } from '~/shared/ui/textarea'
 import { VisibleText } from '~/shared/ui/visible-text'
 
 const PARSE_DEBOUNCE_MS = 150
+let nextRun = 0
 
 const KIND_OPTIONS: SelectOption<ProxyKind>[] = [
   { value: 'socks5', label: 'SOCKS5' },
@@ -57,7 +58,7 @@ function BulkEntryRow({ entry, check, checking }: {
       {entry.alreadySaved ? <Badge variant="secondary" size="sm">{t('Saved')}</Badge> : null}
       <span className="shrink-0 text-right text-muted-foreground tabular-nums">
         {check?.ok
-          ? `${check.ip ?? ''} · ${check.rttMs} ms`
+          ? `${check.ip ?? ''} · ${t('Check took {n} ms', { n: check.rttMs })}`
           : check
             ? (reason || t('Failed'))
             : checking
@@ -151,6 +152,7 @@ function runParseAndCheck(
   source: string,
   fallbackKind: ProxyKind,
   autoCheck: boolean,
+  token: number,
   isCurrent: () => boolean,
   callbacks: {
     onParsed: (res: BulkParseView | null) => void
@@ -169,7 +171,7 @@ function runParseAndCheck(
     callbacks.onParsed(res)
     if (!autoCheck || res.entries.length === 0) { callbacks.onChecking(false); return }
     callbacks.onChecking(true)
-    api.checkProxyList(source, fallbackKind)
+    api.checkProxyList(source, fallbackKind, token)
       .then(events => { if (isCurrent()) callbacks.onEvents(events) }, e => { if (isCurrent()) callbacks.onError(e) })
       .finally(() => { if (isCurrent()) callbacks.onChecking(false) })
   }, e => {
@@ -203,11 +205,13 @@ function useBulkImport(open: boolean, initialText: string, defaultKind: ProxyKin
 
   const analyzeAndCheck = (source: string, fallbackKind: ProxyKind, autoCheck: boolean) => {
     clearDebounce()
-    const token = ++runId.current
+    const token = ++nextRun
+    runId.current = token
     activeKeys.current = new Set()
     setFailure(null)
+    setParsed(null)
     setChecks({})
-    runParseAndCheck(source, fallbackKind, autoCheck, () => runId.current === token, {
+    runParseAndCheck(source, fallbackKind, autoCheck, token, () => runId.current === token, {
       onParsed: res => { activeKeys.current = new Set(res?.entries.map(e => e.key) ?? []); setParsed(res) },
       onChecking: setChecking,
       onEvents: mergeEvents,
@@ -217,6 +221,11 @@ function useBulkImport(open: boolean, initialText: string, defaultKind: ProxyKin
 
   const scheduleParse = (source: string, fallbackKind: ProxyKind) => {
     clearDebounce()
+    runId.current = 0
+    activeKeys.current = new Set()
+    setParsed(null)
+    setChecks({})
+    setChecking(false)
     if (!source.trim()) {
       analyzeAndCheck('', fallbackKind, false)
       return
@@ -238,22 +247,23 @@ function useBulkImport(open: boolean, initialText: string, defaultKind: ProxyKin
   }
 
   useEffect(() => {
-    if (!open) { runId.current += 1; clearDebounce(); activeKeys.current = new Set(); return }
+    if (!open) { runId.current = 0; clearDebounce(); activeKeys.current = new Set(); return }
     let cancelled = false
     const stop = api.onProxyCheck(ev => {
-      if (!cancelled && activeKeys.current.has(ev.id)) setChecks(prev => ({ ...prev, [ev.id]: ev.check }))
+      if (!cancelled && ev.runId === runId.current && activeKeys.current.has(ev.id)) setChecks(prev => ({ ...prev, [ev.id]: ev.check }))
     })
     if (initialText.trim()) {
-      const token = ++runId.current
+      const token = ++nextRun
+      runId.current = token
       activeKeys.current = new Set()
-      runParseAndCheck(initialText, defaultKind, true, () => !cancelled && runId.current === token, {
+      runParseAndCheck(initialText, defaultKind, true, token, () => !cancelled && runId.current === token, {
         onParsed: res => { activeKeys.current = new Set(res?.entries.map(e => e.key) ?? []); setParsed(res) },
         onChecking: setChecking,
         onEvents: mergeEvents,
         onError: setFailure,
       })
     }
-    return () => { cancelled = true; runId.current += 1; clearDebounce(); activeKeys.current = new Set(); stop() }
+    return () => { cancelled = true; runId.current = 0; clearDebounce(); activeKeys.current = new Set(); stop() }
   }, [open, initialText, defaultKind])
 
   return { text, setText, kind, setKind, parsed, checks, checking, failure, setFailure, analyzeAndCheck, scheduleParse }
@@ -275,13 +285,14 @@ export function BulkImportDialog({ open, onOpenChange, initialText = '', default
   const workingKeys = freshEntries.filter(e => checks[e.key]?.ok).map(e => e.key)
   const allKeys = freshEntries.map(e => e.key)
 
-  const submit = (onlyKeys: string[]) => {
+  const replacements = parsed?.entries.filter(e => e.alreadySaved && e.hasPassword && checks[e.key]?.ok) ?? []
+  const submit = (onlyKeys: string[], replacePasswords = false) => {
     if (saving || savingRef.current || onlyKeys.length === 0) return
     savingRef.current = true
     setSaving(true)
     setFailure(null)
-    api.importProxyList(text, kind, onlyKeys, checks).then(res => {
-      onImported(res.added)
+    api.importProxyList(text, kind, onlyKeys, checks, replacePasswords).then(res => {
+      onImported([...res.added, ...(res.updated ?? [])])
       onOpenChange(false)
     }, (e: unknown) => setFailure(e)).finally(() => {
       savingRef.current = false
@@ -318,6 +329,12 @@ export function BulkImportDialog({ open, onOpenChange, initialText = '', default
               const pasted = e.clipboardData.getData('text')
               if (!text.trim() && pasted.trim()) { e.preventDefault(); setText(pasted); analyzeAndCheck(pasted, kind, true) }
             }} />
+          {replacements.length > 0 ? (
+            <Button size="sm" variant="outline" disabled={saving || checking}
+              onClick={() => submit(replacements.map(e => e.key), true)}>
+              {t('Update saved passwords for working proxies ({n})', { n: replacements.length })}
+            </Button>
+          ) : null}
           {failure !== null ? <FailureNote error={failure} /> : null}
           {parsed ? <BulkImportResults parsed={parsed} checks={checks} checking={checking} /> : null}
         </DialogPanel>

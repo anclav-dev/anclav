@@ -6,7 +6,8 @@ use std::net::IpAddr;
 
 use anclav_app::AppError;
 use anclav_domain::{
-    Profile, ProxyCheck, ProxyId, ProxyKind, ProxyLibraryError, ProxyNames, PublicExit, SavedProxy,
+    Credentials, Profile, Proxy, ProxyCheck, ProxyId, ProxyKind, ProxyLibraryError, ProxyNames, PublicExit,
+    SavedProxy,
 };
 use anclav_net::ProxyProtocolProbe;
 use serde::{Deserialize, Serialize};
@@ -149,6 +150,7 @@ pub struct BulkParseView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BulkImportResultView {
+    pub updated: Vec<SavedProxyView>,
     pub added: Vec<SavedProxyView>,
     pub skipped_duplicates: usize,
 }
@@ -156,6 +158,8 @@ pub struct BulkImportResultView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxyCheckEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<u32>,
     pub id: String,
     pub check: ProxyCheckView,
 }
@@ -230,6 +234,36 @@ pub(crate) fn parse_kind(kind: &str) -> Result<ProxyKind, CommandError> {
 
 pub(crate) fn parse_proxy_id(id: &str) -> Result<ProxyId, CommandError> {
     ProxyId::try_from(id).map_err(|_| CommandError::new(Code::ProxyNotFound))
+}
+
+/// The caller supplies the previous proxy only for the same protocol.
+pub(crate) fn typed_proxy(
+    endpoint: Option<&str>,
+    user: Option<&str>,
+    password: Option<&str>,
+    previous: Option<&Proxy>,
+) -> Result<Proxy, CommandError> {
+    let (host, port) = parse_endpoint(endpoint.unwrap_or_default())?;
+    let auth = match user.filter(|s| !s.is_empty()) {
+        None => None,
+        Some(user) => {
+            let password = password
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    previous
+                        .filter(|p| p.port() == port && p.host().eq_ignore_ascii_case(&host))
+                        .and_then(Proxy::auth)
+                        .filter(|c| c.user == user)
+                        .map(|c| c.password.as_str())
+                })
+                .ok_or_else(|| CommandError::new(Code::ProxyPassword))?;
+            Some(Credentials {
+                user: user.to_owned(),
+                password: password.to_owned(),
+            })
+        }
+    };
+    Ok(Proxy::new(&host, port, auth)?)
 }
 
 pub(crate) fn parse_endpoint(text: &str) -> Result<(String, u16), CommandError> {

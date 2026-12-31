@@ -101,7 +101,7 @@ fn import_empty_or_all_invalid_does_not_prepare_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = Ctx::for_tests(dir.path());
 
-    let empty = import_text(&ctx, "# only comments\n\n", ProxyKind::Socks5).unwrap();
+    let empty = import_text(&ctx, "# only comments\n\n", ProxyKind::Socks5, false).unwrap();
     assert_eq!(
         empty,
         ImportSummary {
@@ -117,6 +117,7 @@ fn import_empty_or_all_invalid_does_not_prepare_secrets() {
         &ctx,
         "https://bad:pw-secret@198.51.100.4:443\nsocks5://onlyuser@198.51.100.5:1080\n",
         ProxyKind::Socks5,
+        false,
     )
     .unwrap();
     assert_eq!(
@@ -147,7 +148,7 @@ socks5://onlyuser@198.51.100.5:1080
     let file = dir.path().join("proxies.txt");
     fs::write(&file, bulk).unwrap();
     let loaded = read_import_file(&file).unwrap();
-    let first = import_text(&ctx, &loaded, ProxyKind::Socks5).unwrap();
+    let first = import_text(&ctx, &loaded, ProxyKind::Socks5, false).unwrap();
     assert_eq!(
         first,
         ImportSummary {
@@ -160,7 +161,7 @@ socks5://onlyuser@198.51.100.5:1080
     assert!(ctx.secrets_prepared());
 
     // Second import skips all 3 already-saved proxies plus the 1 in-file duplicate.
-    let second = import_text(&ctx, &loaded, ProxyKind::Socks5).unwrap();
+    let second = import_text(&ctx, &loaded, ProxyKind::Socks5, false).unwrap();
     assert_eq!(
         second,
         ImportSummary {
@@ -205,4 +206,32 @@ fn import_file_refuses_symlinks_fifos_directories_oversize_and_non_utf8() {
     let err_utf8 = read_import_file(&bad_utf8).unwrap_err().to_string();
     assert!(err_utf8.contains("UTF-8"), "{err_utf8}");
     assert!(!err_utf8.contains("secret-token"), "{err_utf8}");
+}
+
+#[test]
+fn replacing_passwords_updates_only_saved_endpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Ctx::for_tests(dir.path());
+    import_text(
+        &ctx,
+        "socks5h://user:old@proxy.example:1080",
+        ProxyKind::Socks5,
+        false,
+    )
+    .unwrap();
+    let report = import_text(
+        &ctx,
+        "socks5h://user:correct@proxy.example:1080\nsocks5h://user:other@other.example:1080",
+        ProxyKind::Socks5,
+        true,
+    )
+    .unwrap();
+    assert_eq!((report.imported, report.skipped), (1, 1));
+    let library = ctx.proxy_library();
+    let saved = library.list().unwrap();
+    assert_eq!(saved.len(), 1);
+    let Exit::Socks5(proxy) = library.resolve(&saved[0].id).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(proxy.auth().unwrap().password, "correct");
 }

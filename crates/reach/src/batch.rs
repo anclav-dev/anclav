@@ -16,7 +16,7 @@ use crate::{ActiveExit, ThroughExit, net_entry, net_exit, start_ssh_exit};
 pub const MAX_PARALLEL: usize = 8;
 
 /// Longest time allowed for a single proxy's connect + TLS + trace lookup.
-pub const PROXY_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+pub const PROXY_CHECK_TIMEOUT: Duration = anclav_net::locate::LOCATE_TIMEOUT;
 
 impl ProxyBatchCheck for ThroughExit {
     fn check_many(
@@ -165,6 +165,34 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_allows_a_full_attempt_for_each_ip_provider() {
+        use anclav_net::locate::{PROVIDER_TIMEOUT, PROVIDERS};
+        let attempts = u32::try_from(PROVIDERS.len()).unwrap();
+        assert!(PROXY_CHECK_TIMEOUT >= PROVIDER_TIMEOUT * attempts);
+    }
+
+    #[test]
+    fn a_socks5h_check_reports_an_auth_method_refusal_before_any_ip_lookup() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut hello = [0; 3];
+            socket.read_exact(&mut hello).unwrap();
+            assert_eq!(hello, [5, 1, 2]);
+            socket.write_all(&[5, 0xff]).unwrap();
+        });
+        let exit: Exit = format!("socks5h://user:pw@{addr}").parse().unwrap();
+        let results = ThroughExit
+            .check_many(&BootEntry::Direct, &[("id".into(), exit)], &mut |_, _| {})
+            .unwrap();
+        assert_eq!(results[0].1.why.as_deref(), Some("proxyAuthUnsupported"));
+        server.join().unwrap();
+    }
 
     #[test]
     fn unreachable_proxies_emit_progress_and_never_leak_passwords() {

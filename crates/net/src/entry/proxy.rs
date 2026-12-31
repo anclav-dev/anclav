@@ -21,7 +21,7 @@ use crate::why::Why;
 fn map_proxy_handshake_err(err: ExitError) -> ExitError {
     match err {
         ExitError::Down {
-            why: Why::ProxyLoginRefused | Why::ProxyWantsLogin,
+            why: Why::ProxyLoginRefused | Why::ProxyAuthUnsupported | Why::ProxyWantsLogin,
             detail,
         } => ExitError::EntryDown {
             why: Why::EntryLoginRefused,

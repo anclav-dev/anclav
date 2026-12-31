@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::AppHandle;
 use anclav_app::{AppError, BulkImportItem, SaveProxyInput};
 use anclav_domain::{
     Credentials, Exit, Proxy, ProxyId, ProxyKey, ProxyKind, ProxyLine, ProxyNames, PublicExit,
@@ -10,7 +11,6 @@ use anclav_domain::{
 use anclav_reach::ThroughExit;
 use rand::rng;
 use tauri::Emitter;
-use crate::AppHandle;
 
 use crate::error::{CommandError, CommandResult};
 use crate::off_main;
@@ -144,6 +144,7 @@ pub async fn check_proxies(
                         crate::window::MAIN,
                         PROXY_CHECK_EVENT,
                         ProxyCheckEvent {
+                            run_id: None,
                             id: id.to_string(),
                             check: ProxyCheckView::from(&check),
                         },
@@ -216,6 +217,7 @@ pub async fn check_proxy_list(
     app: AppHandle,
     text: String,
     default_kind: String,
+    run_id: Option<u32>,
 ) -> CommandResult<Vec<ProxyCheckEvent>> {
     off_main::run(app, move |app, shared| {
         shared.core.prepare_secrets();
@@ -255,6 +257,7 @@ pub async fn check_proxy_list(
                     crate::window::MAIN,
                     PROXY_CHECK_EVENT,
                     ProxyCheckEvent {
+                        run_id,
                         id,
                         check: ProxyCheckView::from(&check),
                     },
@@ -264,6 +267,7 @@ pub async fn check_proxy_list(
         Ok(results
             .into_iter()
             .map(|(id, check)| ProxyCheckEvent {
+                run_id,
                 id,
                 check: ProxyCheckView::from(&check),
             })
@@ -279,6 +283,7 @@ pub async fn import_proxy_list(
     default_kind: String,
     only_keys: Option<Vec<String>>,
     checks: Option<HashMap<String, ProxyCheckInput>>,
+    replace_passwords: Option<bool>,
 ) -> CommandResult<BulkImportResultView> {
     off_main::run(app, move |_, shared| {
         shared.core.prepare_secrets();
@@ -310,9 +315,14 @@ pub async fn import_proxy_list(
                 last_check: checks.remove(&key).map(ProxyCheckInput::into_domain),
             });
         }
-        let report = shared.core.proxy_library().bulk_import(items, &mut rng())?;
+        let report =
+            shared
+                .core
+                .proxy_library()
+                .import_list(items, replace_passwords.unwrap_or(false), &mut rng())?;
         let profiles = shared.core.profile_service().list()?;
         Ok(BulkImportResultView {
+            updated: report.updated.iter().map(|p| saved_view(p, &profiles)).collect(),
             added: report.added.iter().map(|p| saved_view(p, &profiles)).collect(),
             skipped_duplicates: report.skipped_duplicates,
         })

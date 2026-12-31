@@ -215,6 +215,7 @@ impl ProfileStore for FakeStore {
 pub struct FakeVault {
     kept: RefCell<BTreeMap<VaultId, ProfileSecrets>>,
     proxies: RefCell<BTreeMap<ProxyId, ProxySecrets>>,
+    pub fail_proxy: RefCell<Option<ProxyId>>,
     /// Set: profile secrets cannot be written (a locked store, a lost key).
     pub fail_set: RefCell<bool>,
 }
@@ -244,6 +245,9 @@ impl ProxyVault for FakeVault {
         Ok(self.proxies.borrow().get(id).cloned().unwrap_or_default())
     }
     fn set(&self, id: &ProxyId, secrets: &ProxySecrets) -> PortResult<()> {
+        if self.fail_proxy.borrow().as_ref() == Some(id) {
+            return Err("cannot write proxy password".into());
+        }
         if secrets.is_empty() {
             self.proxies.borrow_mut().remove(id);
         } else {

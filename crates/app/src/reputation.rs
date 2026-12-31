@@ -6,8 +6,7 @@ use std::fmt;
 use std::path::Path;
 
 use anclav_domain::{
-    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, ProxySecrets, PublicExit, SecretName, SecretValue,
-    VaultId,
+    EntryConfig, EntryRoute, Exit, ProfileId, ProxyId, PublicExit, SecretName, SecretValue, VaultId,
 };
 use zeroize::Zeroizing;
 
@@ -211,11 +210,7 @@ pub fn resolve_saved_proxy_ip_quality_route(
         .load(proxy_id)
         .step("load saved proxy")?
         .ok_or_else(|| AppError::ProxyNotFound(proxy_id.clone()))?;
-    let secrets = if saved.proxy.user.is_some() {
-        ProxyVault::get(vault, proxy_id).step("read saved proxy password")?
-    } else {
-        ProxySecrets::default()
-    };
+    let secrets = crate::stored::saved_secrets(&saved, vault, proxies)?;
     let exit = saved
         .join(secrets.password)
         .map_err(|source| AppError::ProxyExit {

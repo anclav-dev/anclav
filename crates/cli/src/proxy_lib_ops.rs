@@ -98,12 +98,20 @@ pub(crate) fn format_check_row(saved: &SavedProxy) -> String {
     )
 }
 
-pub(crate) fn import(ctx: &Ctx, source: &str, default_kind: ProxyKindArg) -> Result<()> {
+pub(crate) fn import(
+    ctx: &Ctx,
+    source: &str,
+    default_kind: ProxyKindArg,
+    replace_passwords: bool,
+) -> Result<()> {
     let text = read_import_source(source)?;
-    let summary = import_text(ctx, &text, default_kind.into())?;
+    let summary = import_text(ctx, &text, default_kind.into(), replace_passwords)?;
     println!(
-        "imported {}, skipped {}, invalid {}",
-        summary.imported, summary.skipped, summary.invalid
+        "{} {}, skipped {}, invalid {}",
+        if replace_passwords { "updated" } else { "imported" },
+        summary.imported,
+        summary.skipped,
+        summary.invalid
     );
     if summary.truncated > 0 {
         println!(
@@ -149,7 +157,12 @@ fn read_bounded_utf8(reader: impl std::io::Read, label: &str) -> Result<Zeroizin
     }
 }
 
-pub(crate) fn import_text(ctx: &Ctx, text: &str, default_kind: ProxyKind) -> Result<ImportSummary> {
+pub(crate) fn import_text(
+    ctx: &Ctx,
+    text: &str,
+    default_kind: ProxyKind,
+    replace_passwords: bool,
+) -> Result<ImportSummary> {
     let parsed = ProxyLine::parse_many(text, default_kind);
     let mut items = Vec::with_capacity(parsed.entries.len());
     for entry in parsed.entries {
@@ -175,10 +188,14 @@ pub(crate) fn import_text(ctx: &Ctx, text: &str, default_kind: ProxyKind) -> Res
         });
     }
     ctx.prepare_secrets();
-    let report = ctx.proxy_library().bulk_import(items, &mut rng())?;
+    let count = items.len();
+    let report = ctx
+        .proxy_library()
+        .import_list(items, replace_passwords, &mut rng())?;
+    let imported = report.added.len() + report.updated.len();
     Ok(ImportSummary {
-        imported: report.added.len(),
-        skipped: parsed.duplicates + report.skipped_duplicates,
+        imported,
+        skipped: parsed.duplicates + count - imported,
         invalid: parsed.invalid.len(),
         truncated: parsed.truncated,
     })

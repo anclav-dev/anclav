@@ -1,20 +1,20 @@
 //! A network exit as the page sends it. The page never holds a saved password: an
-//! empty password field keeps the one stored for the same proxy user.
+//! empty password field keeps the one stored for the same proxy and user.
 
 use std::fmt;
 
+use crate::AppHandle;
 use anclav_app::{ExitFor, MachineRuntime};
 use anclav_domain::{
-    Credentials, Exit, ExitError, ExitPin, ParsedProxy, Proxy, ProxyKind, ProxyLine, ProxyLineError,
-    ProxyNames, TorConfig, TorError, WireGuardError,
+    Exit, ExitError, ExitPin, ParsedProxy, Proxy, ProxyKind, ProxyLine, ProxyLineError, ProxyNames,
+    TorConfig, TorError, WireGuardError,
 };
 use serde::{Deserialize, Serialize};
-use crate::AppHandle;
 
 use crate::core::Core;
 use crate::error::{Code, CommandError, CommandResult};
 use crate::off_main;
-use crate::proxy_views::parse_endpoint;
+use crate::proxy_views::typed_proxy;
 use crate::ssh_exit;
 use crate::views::{self, ProfileDetail};
 
@@ -87,18 +87,6 @@ impl fmt::Debug for ExitInput {
     }
 }
 
-fn non_empty(s: Option<&String>) -> Option<&str> {
-    s.map(|s| s.trim()).filter(|s| !s.is_empty())
-}
-
-/// The password saved for `user` on the profile's current proxy, if any.
-fn saved_password<'a>(current: &'a Exit, user: &str) -> Option<&'a str> {
-    match current {
-        Exit::Http(p) | Exit::Socks5(p) => p.auth().filter(|c| c.user == user).map(|c| c.password.as_str()),
-        _ => None,
-    }
-}
-
 pub fn exit_from(input: &ExitInput, current: &Exit) -> Result<Exit, CommandError> {
     exit_from_inner(None, input, current, ExitFor::ThisComputer)
 }
@@ -120,28 +108,21 @@ fn exit_from_inner(
     exit_for: ExitFor,
 ) -> Result<Exit, CommandError> {
     let proxy = |input: &ExitInput| -> Result<Proxy, CommandError> {
-        let text = non_empty(input.endpoint.as_ref()).ok_or_else(|| CommandError::new(Code::ProxyAddress))?;
-        let (host, port) = parse_endpoint(text)?;
-        let auth = match non_empty(input.user.as_ref()) {
-            None => None,
-            Some(user) => {
-                let password = match non_empty(input.password.as_ref()) {
-                    Some(p) => p.to_owned(),
-                    None => saved_password(current, user)
-                        .ok_or_else(|| CommandError::new(Code::ProxyPassword))?
-                        .to_owned(),
-                };
-                Some(Credentials {
-                    user: user.to_owned(),
-                    password,
-                })
-            }
+        let previous = match (input.kind.as_str(), current) {
+            ("http", Exit::Http(p)) | ("socks5", Exit::Socks5(p)) => Some(p),
+            _ => None,
         };
+        let proxy = typed_proxy(
+            input.endpoint.as_deref(),
+            input.user.as_deref(),
+            input.password.as_deref(),
+            previous,
+        )?;
         let names = match input.names.as_deref() {
             Some("host") => ProxyNames::Host,
             _ => ProxyNames::Proxy,
         };
-        Ok(Proxy::new(&host, port, auth)?.with_names(names))
+        Ok(proxy.with_names(names))
     };
     match input.kind.as_str() {
         "none" => Ok(Exit::None),
@@ -308,14 +289,21 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_password_keeps_the_saved_one_for_the_same_user_only() {
+    fn an_empty_password_only_applies_to_the_same_proxy_and_user() {
         let saved: Exit = "socks5://alice:s3cret@proxy.example:1080".parse().unwrap();
-        let moved = exit_from(&socks("other.example:1081", Some("alice"), Some("")), &saved).unwrap();
-        let Exit::Socks5(p) = moved else {
-            unreachable!("a SOCKS5 exit")
+        let mut same = socks("PROXY.example:1080", Some("alice"), Some(""));
+        assert_eq!(exit_from(&same, &saved).unwrap(), saved);
+        same.kind = "http".into();
+        assert_eq!(exit_from(&same, &saved).unwrap_err().code, Code::ProxyPassword);
+        for endpoint in ["other.example:1080", "proxy.example:1081"] {
+            let moved = socks(endpoint, Some("alice"), None);
+            assert_eq!(exit_from(&moved, &saved).unwrap_err().code, Code::ProxyPassword);
+        }
+        let explicit = socks("other.example:1081", Some("alice"), Some(" pw "));
+        let Exit::Socks5(p) = exit_from(&explicit, &saved).unwrap() else {
+            unreachable!()
         };
-        assert_eq!(p.auth().unwrap().password, "s3cret");
-        assert_eq!((p.host(), p.port()), ("other.example", 1081));
+        assert_eq!(p.auth().unwrap().password, " pw ");
         let err = exit_from(&socks("proxy.example:1080", Some("bob"), None), &saved).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Invalid);
         let new = exit_from(&socks("proxy.example:1080", Some("bob"), Some("pw")), &saved).unwrap();

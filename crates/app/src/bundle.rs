@@ -273,7 +273,7 @@ where
                 // Drop any stale inline exit credentials before copying the saved proxy's password.
                 s.exit = ExitSecrets::default();
                 if include_secrets && saved.proxy.user.is_some() {
-                    let ps = ProxyVault::get(self.vault, id).step("read the proxy's password")?;
+                    let ps = crate::stored::saved_secrets(&saved, self.vault, self.proxies)?;
                     s.exit.proxy_password = ps.password;
                 }
             }

@@ -53,6 +53,9 @@ async fn login<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, auth: &Auth) -> Res
     drop(msg);
     let mut status = [0u8; 2];
     s.read_exact(&mut status).await?;
+    if status[0] != USER_PASSWORD_VERSION {
+        return Err(proxy("invalid SOCKS5 authentication reply"));
+    }
     if status[1] != 0 {
         return Err(ExitError::down(Why::ProxyLoginRefused));
     }
@@ -66,7 +69,7 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     auth: Option<&Auth>,
 ) -> Result<S, ExitError> {
     let greeting: &[u8] = if auth.is_some() {
-        &[VERSION, 2, NO_AUTH, USER_PASSWORD]
+        &[VERSION, 1, USER_PASSWORD]
     } else {
         &[VERSION, 1, NO_AUTH]
     };
@@ -78,13 +81,13 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
         return Err(proxy("not a SOCKS5 proxy"));
     }
     match (choice[1], auth) {
-        (NO_AUTH, _) => {}
+        (NO_AUTH, None) => {}
         (USER_PASSWORD, Some(a)) => login(&mut s, a).await?,
         (NO_ACCEPTABLE | USER_PASSWORD, None) => {
             return Err(ExitError::down(Why::ProxyWantsLogin));
         }
-        (NO_ACCEPTABLE, Some(_)) => {
-            return Err(proxy("the proxy refused our login methods"));
+        (NO_ACCEPTABLE | NO_AUTH, Some(_)) => {
+            return Err(ExitError::down(Why::ProxyAuthUnsupported));
         }
         _ => return Err(proxy("the proxy chose an unknown login method")),
     }
@@ -106,6 +109,9 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
 
     let mut head = [0u8; 4];
     s.read_exact(&mut head).await?;
+    if head[0] != VERSION || head[2] != 0 {
+        return Err(proxy("invalid SOCKS5 CONNECT reply"));
+    }
     if head[1] != 0 {
         return Err(ExitError::Answered(ProxyAnswer::Socks5(head[1])));
     }
@@ -134,7 +140,7 @@ mod tests {
         let mut methods = vec![0u8; usize::from(head[1])];
         s.read_exact(&mut methods).await.unwrap();
         if let Some((user, pass)) = creds {
-            assert!(methods.contains(&USER_PASSWORD));
+            assert_eq!(methods, [USER_PASSWORD]);
             s.write_all(&[VERSION, USER_PASSWORD]).await.unwrap();
             let mut v = [0u8; 2];
             s.read_exact(&mut v).await.unwrap();
@@ -229,6 +235,44 @@ mod tests {
             err.to_string(),
             "proxy: the proxy answered 5 (connection refused)"
         );
+    }
+
+    #[tokio::test]
+    async fn credentials_require_password_auth_and_well_formed_replies() {
+        let auth = Auth {
+            user: "u".into(),
+            password: "p".into(),
+        };
+        for (reply, why) in [
+            (vec![VERSION, NO_AUTH], Why::ProxyAuthUnsupported),
+            (vec![VERSION, NO_ACCEPTABLE], Why::ProxyAuthUnsupported),
+            (vec![VERSION, USER_PASSWORD, 9, 0], Why::ProxyFailed),
+            (
+                vec![VERSION, USER_PASSWORD, 1, 0, 4, 0, 0, ATYP_V4],
+                Why::ProxyFailed,
+            ),
+            (
+                vec![VERSION, USER_PASSWORD, 1, 0, VERSION, 0, 1, ATYP_V4],
+                Why::ProxyFailed,
+            ),
+        ] {
+            let (client, mut server) = duplex(1024);
+            server.write_all(&reply).await.unwrap();
+            server.shutdown().await.unwrap();
+            let err = handshake(client, &name("example.com", 443), Some(&auth))
+                .await
+                .unwrap_err();
+            assert_eq!(err.why(), why);
+            let mut sent = Vec::new();
+            server.read_to_end(&mut sent).await.unwrap();
+            assert_eq!(&sent[..3], &[VERSION, 1, USER_PASSWORD]);
+            if reply.len() == 2 {
+                assert_eq!(sent.len(), 3);
+            }
+            if reply.len() == 4 {
+                assert_eq!(sent.len(), 8);
+            }
+        }
     }
 
     #[tokio::test]

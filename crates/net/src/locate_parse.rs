@@ -137,6 +137,7 @@ pub(crate) fn is_hop_failure(why: &Why) -> bool {
             | Why::ProxyUnreachable
             | Why::ProxyTimedOut
             | Why::ProxyLoginRefused
+            | Why::ProxyAuthUnsupported
             | Why::ProxyWantsLogin
             | Why::EntryUnreachable
             | Why::EntryTimedOut
